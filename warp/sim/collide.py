@@ -1119,7 +1119,7 @@ def mesh_plane_vertex_distance(
     X_sw_b: wp.transform,
     geo_scale_b: wp.vec3,
 ):
-    """Distance of a world point to a plane shape, as computed in the mesh-vs-plane branch of handle_contact_pairs."""
+    """Distance of a world point to a plane."""
     query_b = wp.transform_point(X_sw_b, p_a_world)
     p_b_body = closest_point_plane(geo_scale_b[0], geo_scale_b[1], query_b)
     p_b_world = wp.transform_point(X_ws_b, p_b_body)
@@ -1145,7 +1145,7 @@ def select_mesh_plane_vertex(
     X_sw_b: wp.transform,
     geo_scale_b: wp.vec3,
 ):
-    """Index of the mesh vertex with the `rank`-th smallest distance to the plane (rank 0 = deepest).
+    """Index of the mesh vertex with the `rank`-th smallest signed distance to the plane (rank 0 = deepest).
 
     Vertices are totally ordered by (distance, index); rank + 1 passes each pick the smallest vertex that comes after
     the previously picked one. Only an integer index is returned, so no gradient flows through the selection.

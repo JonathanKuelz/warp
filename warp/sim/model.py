@@ -638,7 +638,7 @@ class Model:
         rigid_contact_max (int): Maximum number of potential rigid body contact points to generate ignoring the `rigid_mesh_contact_max` limit.
         rigid_contact_max_limited (int): Maximum number of potential rigid body contact points to generate respecting the `rigid_mesh_contact_max` limit.
         rigid_mesh_contact_max (int): Maximum number of rigid body contact points to generate per mesh (0 = unlimited, default)
-        mesh_plane_contact_points (int): Number of deepest mesh vertices used for mesh-vs-plane contacts (0 = all vertices, default)
+        mesh_plane_contact_points (int): Limits the number of (deepest) mesh vertices that is used for mesh-vs-plane contacts (0 = all vertices, default)
         contact_smoothing (float): Smoothing length of the pressure-field contact law for mesh vertex contacts (0 = legacy law, default). Set `rigid_contact_margin` to several times this value, since no contacts exist beyond the margin.
         contact_area_ref (float): Reference area of the pressure-field law. A vertex contact is weighted by its lumped area divided by this value (0 = legacy law, default)
         rigid_contact_margin (float): Contact margin for generation of rigid body contacts
@@ -1354,8 +1354,8 @@ class ModelBuilder:
         # maximum number of contact points to generate per mesh shape
         self.rigid_mesh_contact_max = 0  # 0 = unlimited
 
-        # number of deepest mesh vertices used for mesh-vs-plane contacts
-        self.mesh_plane_contact_points = 0  # 0 = all vertices
+        # number of the deepest mesh vertices that are used for mesh-vs-plane contacts
+        self.mesh_plane_contact_points = 0  # 0 = use all vertices in contact
 
         # smoothing length and reference area of the pressure-field contact law for mesh vertex contacts, which is
         # active only if both are > 0. Set rigid_contact_margin to several times contact_smoothing, since no contacts
@@ -4852,7 +4852,6 @@ class ModelBuilder:
             if m.particle_count:
                 m.allocate_soft_contacts(self.soft_contact_max, requires_grad=requires_grad)
             m.find_shape_contact_pairs()
-            # needed by count_contact_points (and later by collide)
             m.mesh_plane_contact_points = self.mesh_plane_contact_points
             if self.num_rigid_contacts_per_env is None:
                 contact_count, limited_contact_count = m.count_contact_points()
