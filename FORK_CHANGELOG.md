@@ -12,6 +12,9 @@
   a smooth function over the signed distance between vertex and shape. This results in a normal force that is
   differentiable w.r.t. the signed distance (up to `rigid_contact_margin`) AND does (approximately) not depend on how
   fine a mesh is.
+- The pressure-field contact law takes the slip velocity and the moment arm on the contact surface (the vertex projected
+  onto the other shape), not at the penetrating vertex. Otherwise a rolling body gets friction from its penetrating
+  vertices, which acts like rolling resistance.
 - `ModelBuilder` stores/keeps `shape_density` (one entry per shape) and `body_armature` (one entry per body), also
   when builders are combined with `add_builder`. Originally, they were used to compute mass and inertia and then thrown
   away.
