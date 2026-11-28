@@ -19,3 +19,6 @@
   a smooth function over the signed distance between vertex and shape. This results in a normal force that is
   differentiable w.r.t. the signed distance (up to `rigid_contact_margin`) AND does (approximately) not depend on how
   fine a mesh is.
+- Featherstone simulates each articulation in a frame centered at its root body, not at the world origin. In world
+  coordinates, the mass matrix loses float32 precision far from the origin (the Cholesky decomposition fails beyond
+  about 250 m). `State.joint_qd` keeps its meaning, but armature on a floating base now acts about the root body.
