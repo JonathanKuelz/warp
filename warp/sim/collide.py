@@ -1288,7 +1288,7 @@ def handle_contact_pairs(
     distance = 1.0e6
     u = float(0.0)
     thickness = thickness_a + thickness_b
-    area_vertex = int(-1)  # mesh vertex of shape a whose lumped area weights this contact (-1 for the legacy law)
+    area_vertex = int(-1)  # mesh vertex of shape a whose area weights this contact (-1 for the legacy law)
 
     if geo_type_a == wp.sim.GEO_SPHERE:
         p_a_world = wp.transform_get_translation(X_ws_a)

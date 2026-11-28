@@ -899,9 +899,9 @@ def pressure_contact_force(
     """Return the pressure-field contact force of one mesh vertex, signed like `f_total` in `eval_rigid_contacts`.
 
     `d` is the signed distance along `n`, negative in penetration. The penalty acts on the smooth penetration
-    `s = eps * softplus(-d / eps)` in place of `max(-d, 0)`, so the force is smooth at d = 0. `weight` is the lumped
-    vertex area divided by the reference area, so the total force of a mesh does not grow with the number of its
-    vertices in contact.
+    `s = eps * softplus(-d / eps)` in place of `max(-d, 0)`, so the force is smooth at d = 0. `weight` is the area that
+    the vertex covers on its mesh (a third of each triangle around it), divided by the reference area. So the total
+    force of a mesh does not grow with the number of its vertices in contact.
     """
     s = eps * contact_softplus(-d / eps)
     fn = -weight * ke * s

@@ -746,11 +746,11 @@ def make_cube_on_ground(device, contact_smoothing, contact_area_ref, mesh_plane_
 
 
 def test_pressure_contact_weights(test, device):
-    """With the pressure-field law, each vertex contact is weighted by its lumped area / contact_area_ref."""
+    """With the pressure-field law, each vertex contact is weighted by the area it covers / contact_area_ref."""
     weights = make_cube_on_ground(device, contact_smoothing=0.01, contact_area_ref=0.5)
     test.assertEqual(len(weights), 8)
     test.assertTrue(np.all(weights > 0.0))
-    # the lumped areas of a closed mesh add up to its surface area, 6 for the unit cube
+    # the vertex areas of a closed mesh add up to its surface area, 6 for the unit cube
     test.assertAlmostEqual(float(weights.sum()), 6.0 / 0.5, places=4)
 
     # the legacy law (-1) is used when the pressure law is off, and for the K deepest vertex contacts

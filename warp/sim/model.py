@@ -640,7 +640,7 @@ class Model:
         rigid_mesh_contact_max (int): Maximum number of rigid body contact points to generate per mesh (0 = unlimited, default)
         mesh_plane_contact_points (int): Limits the number of (deepest) mesh vertices that is used for mesh-vs-plane contacts (0 = all vertices, default)
         contact_smoothing (float): Smoothing length of the pressure-field contact law for mesh vertex contacts (0 = legacy law, default). Set `rigid_contact_margin` to several times this value, since no contacts exist beyond the margin.
-        contact_area_ref (float): Reference area of the pressure-field law. A vertex contact is weighted by its lumped area divided by this value (0 = legacy law, default)
+        contact_area_ref (float): Reference area of the pressure-field law. A vertex contact is weighted by the area that the vertex covers on its mesh, divided by this value (0 = legacy law, default)
         rigid_contact_margin (float): Contact margin for generation of rigid body contacts
         rigid_contact_torsional_friction (float): Torsional friction coefficient for rigid body contacts (used by :class:`XPBDIntegrator`)
         rigid_contact_rolling_friction (float): Rolling friction coefficient for rigid body contacts (used by :class:`XPBDIntegrator`)
@@ -654,7 +654,7 @@ class Model:
         rigid_contact_thickness (array): Total contact thickness, shape [rigid_contact_max], float
         rigid_contact_weight (array): Area weight of a mesh vertex contact for the pressure-field law (-1 = legacy law), shape [rigid_contact_max], float
         shape_mesh_vertex_start (array): Offset of a mesh shape's vertices in mesh_vertex_area (-1 for other shapes), shape [shape_count], int
-        mesh_vertex_area (array): Lumped area of every vertex of all mesh shapes (a third of the area of each adjacent triangle), recomputed by :func:`collide`, float
+        mesh_vertex_area (array): Area that each vertex of all mesh shapes covers on its mesh (a third of the area of each adjacent triangle), recomputed by :func:`collide`, float
         mesh_face_shape (array): Shape index of every triangle of all mesh shapes, int
         mesh_face_index (array): Index of every triangle within its mesh, int
         rigid_contact_shape0 (array): Index of shape 0 per contact, shape [rigid_contact_max], int
