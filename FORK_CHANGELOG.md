@@ -11,7 +11,8 @@
   another shape is weighted by the area a mesh vertex "covers" on its mesh. It also acts "at a distance", i.e., it is
   a smooth function over the signed distance between vertex and shape. This results in a normal force that is
   differentiable w.r.t. the signed distance (up to `rigid_contact_margin`) AND does (approximately) not depend on how
-  fine a mesh is.
+  fine a mesh is. Friction is evaluated on the contact surface, so a rolling body doesn't feel an artificial rolling
+  resistance.
 - `ModelBuilder` stores/keeps `shape_density` (one entry per shape) and `body_armature` (one entry per body), also
   when builders are combined with `add_builder`. Originally, they were used to compute mass and inertia and then thrown
   away.

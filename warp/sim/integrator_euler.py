@@ -898,10 +898,24 @@ def pressure_contact_force(
 ):
     """Return the pressure-field contact force of one mesh vertex, signed like `f_total` in `eval_rigid_contacts`.
 
-    `d` is the signed distance along `n`, negative in penetration. The penalty acts on the smooth penetration
-    `s = eps * softplus(-d / eps)` in place of `max(-d, 0)`, so the force is smooth at d = 0. `weight` is the area that
-    the vertex covers on its mesh (a third of each triangle around it), divided by the reference area. So the total
-    force of a mesh does not grow with the number of its vertices in contact.
+    The penalty acts on the smooth penetration `s = eps * softplus(-d / eps)` in place of `max(-d, 0)`, so the force is
+    smooth at d = 0. `weight` scales the force, so the total force of a mesh does not grow with the number of its
+    vertices in contact.
+
+    Args:
+        d (float): Signed distance between the contact points along n, negative when penetrating.
+        vn (float): Relative normal velocity along n, negative when approaching.
+        vt (wp.vec3): Relative tangential velocity.
+        n (wp.vec3): Contact normal in world frame, from shape b to shape a.
+        weight (float): Area that the vertex covers on its mesh (a third of each triangle around it), divided by
+            contact_area_ref. Must be >= 0.
+        ke (float): Normal stiffness of a vertex with weight 1, i.e. of a patch of area contact_area_ref.
+        kd (float): Normal damping of a vertex with weight 1. It acts only while the shapes approach.
+        kf (float): Friction stiffness of a vertex with weight 1. The friction force is capped at mu times the normal
+            force.
+        mu (float): Friction coefficient.
+        eps (float): Smoothing length of the penetration (`model.contact_smoothing`). Must be > 0.
+        friction_smoothing (float): Delta of the Huber norm (`wp.norm_huber`) that smooths the slip speed `|vt|`.
     """
     s = eps * contact_softplus(-d / eps)
     fn = -weight * ke * s
@@ -940,6 +954,70 @@ def apply_contact_force(
             wp.atomic_add(body_f, body_b, wp.spatial_vector(wp.cross(r_b, f_total), f_total))
 
 
+@wp.func
+def eval_pressure_contact(
+    body_q: wp.array(dtype=wp.transform),
+    body_qd: wp.array(dtype=wp.spatial_vector),
+    body_com: wp.array(dtype=wp.vec3),
+    body_a: int,
+    body_b: int,
+    point_a: wp.vec3,
+    point_b: wp.vec3,
+    n: wp.vec3,
+    thickness_a: float,
+    thickness_b: float,
+    weight: float,
+    ke: float,
+    kd: float,
+    kf: float,
+    mu: float,
+    eps: float,
+    friction_smoothing: float,
+    force_in_world_frame: bool,
+    # outputs
+    body_f: wp.array(dtype=wp.spatial_vector),
+):
+    """Add the pressure-field contact force of one mesh vertex (see `pressure_contact_force`) to `body_f`.
+
+    `point_a` (the mesh vertex) and `point_b` are the contact points in the frames of their bodies, or in world frame
+    for a body index < 0. The slip velocity and the moment arm are taken at the vertex projected along `n` onto the
+    surface of shape b. At depth d, the vertex of a rolling body moves at omega * |d| relative to that surface, which
+    would act as rolling resistance.
+    """
+    bx_a = point_a
+    bx_b = point_b
+    if body_a >= 0:
+        bx_a = wp.transform_point(body_q[body_a], point_a) - thickness_a * n
+    if body_b >= 0:
+        bx_b = wp.transform_point(body_q[body_b], point_b) + thickness_b * n
+    d = wp.dot(n, bx_a - bx_b)
+    bx_a = bx_a - n * d
+
+    r_a = wp.vec3(0.0)
+    r_b = wp.vec3(0.0)
+    bv_a = wp.vec3(0.0)
+    bv_b = wp.vec3(0.0)
+    if body_a >= 0:
+        r_a = bx_a - wp.transform_point(body_q[body_a], body_com[body_a])
+        w_a = wp.spatial_top(body_qd[body_a])
+        if force_in_world_frame:
+            bv_a = wp.spatial_bottom(body_qd[body_a]) + wp.cross(w_a, bx_a)
+        else:
+            bv_a = wp.spatial_bottom(body_qd[body_a]) + wp.cross(w_a, r_a)
+    if body_b >= 0:
+        r_b = bx_b - wp.transform_point(body_q[body_b], body_com[body_b])
+        w_b = wp.spatial_top(body_qd[body_b])
+        if force_in_world_frame:
+            bv_b = wp.spatial_bottom(body_qd[body_b]) + wp.cross(w_b, bx_b)
+        else:
+            bv_b = wp.spatial_bottom(body_qd[body_b]) + wp.cross(w_b, r_b)
+
+    v = bv_a - bv_b
+    vn = wp.dot(n, v)
+    f_total = pressure_contact_force(d, vn, v - n * vn, n, weight, ke, kd, kf, mu, eps, friction_smoothing)
+    apply_contact_force(body_f, body_a, body_b, bx_a, bx_b, r_a, r_b, f_total, force_in_world_frame)
+
+
 @wp.kernel
 def eval_rigid_contacts(
     body_q: wp.array(dtype=wp.transform),
@@ -962,7 +1040,7 @@ def eval_rigid_contacts(
     body_f: wp.array(dtype=wp.spatial_vector),
 ):
     """Accumulate penalty contact forces into `body_f`. If `contact_smoothing` > 0, contacts with `contact_weight`
-    >= 0 use the pressure-field law of `pressure_contact_force`. All other contacts use the legacy law."""
+    >= 0 use the pressure-field law of `eval_pressure_contact`. All other contacts use the default law."""
     tid = wp.tid()
 
     count = contact_count[0]
@@ -1009,6 +1087,30 @@ def eval_rigid_contacts(
         ka /= float(mat_nonzero)
         mu /= float(mat_nonzero)
 
+    if contact_smoothing > 0.0 and contact_weight[tid] >= 0.0:
+        eval_pressure_contact(
+            body_q,
+            body_qd,
+            body_com,
+            body_a,
+            body_b,
+            contact_point0[tid],
+            contact_point1[tid],
+            contact_normal[tid],
+            thickness_a,
+            thickness_b,
+            contact_weight[tid],
+            ke,
+            kd,
+            kf,
+            mu,
+            contact_smoothing,
+            friction_smoothing,
+            force_in_world_frame,
+            body_f,
+        )
+        return
+
     # contact normal in world space
     n = contact_normal[tid]
     bx_a = contact_point0[tid]
@@ -1029,11 +1131,7 @@ def eval_rigid_contacts(
 
     d = wp.dot(n, bx_a - bx_b)
 
-    weight = float(-1.0)
-    if contact_smoothing > 0.0:
-        weight = contact_weight[tid]
-
-    if d >= ka and weight < 0.0:
+    if d >= ka:
         return
 
     # compute contact point velocity
@@ -1065,11 +1163,6 @@ def eval_rigid_contacts(
     # decompose relative velocity
     vn = wp.dot(n, v)
     vt = v - n * vn
-
-    if weight >= 0.0:
-        f_pressure = pressure_contact_force(d, vn, vt, n, weight, ke, kd, kf, mu, contact_smoothing, friction_smoothing)
-        apply_contact_force(body_f, body_a, body_b, bx_a, bx_b, r_a, r_b, f_pressure, force_in_world_frame)
-        return
 
     # contact elastic
     fn = d * ke
