@@ -657,11 +657,9 @@ class Model:
         rigid_contact_broad_shape1 (array): Broadphase shape index of shape 1 per contact, shape [rigid_contact_max], int
         rigid_contact_point_id (array): Contact point ID, shape [rigid_contact_max], int
         rigid_contact_point_limit (array): Contact point limit, shape [rigid_contact_max], int
-
         sigma_mesh_perturbation (float): Standard deviation of the Gaussian noise that :func:`collide` adds to mesh
-            vertices in vertex contacts, 0 turns it off. Mesh surfaces that other shapes are tested against stay as is.
+            vertices in vertex contacts. If set to 0, there's no noise.
         seed_mesh_perturbation (int): Seed of the mesh vertex noise. The same seed gives the same offset for each vertex.
-
         ground (bool): Whether the ground plane and ground contacts are enabled
         ground_plane (array): Ground plane 3D normal and offset, shape [4], float
         up_vector (np.ndarray): Up vector of the world, shape [3], float

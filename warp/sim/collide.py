@@ -26,20 +26,6 @@ from warp.sim.model import Model, State
 
 from .model import PARTICLE_FLAG_ACTIVE, ModelShapeGeometry
 
-
-@wp.func
-def mesh_vertex(mesh: wp.uint64, point_id: int, scale: wp.vec3, sigma: float, seed: int, shape: int) -> wp.vec3:
-    """Return vertex ``point_id`` of ``mesh`` in the shape frame, plus Gaussian noise with standard deviation ``sigma``.
-
-    The noise depends only on ``seed``, ``shape`` and ``point_id``, so a vertex moves by the same offset in every step.
-    """
-    p = wp.cw_mul(wp.mesh_get(mesh).points[point_id], scale)
-    if sigma == 0.0:
-        return p
-    rng = wp.rand_init(int(wp.rand_init(seed, shape)), point_id)
-    return p + sigma * wp.vec3(wp.randn(rng), wp.randn(rng), wp.randn(rng))
-
-
 # types of triangle's closest point to a point
 TRI_CONTACT_FEATURE_VERTEX_A = wp.constant(0)
 TRI_CONTACT_FEATURE_VERTEX_B = wp.constant(1)
@@ -54,6 +40,19 @@ VERTEX_COLLISION_BUFFER_OVERFLOW_INDEX = wp.constant(0)
 TRI_COLLISION_BUFFER_OVERFLOW_INDEX = wp.constant(1)
 EDGE_COLLISION_BUFFER_OVERFLOW_INDEX = wp.constant(2)
 TRI_TRI_COLLISION_BUFFER_OVERFLOW_INDEX = wp.constant(3)
+
+
+@wp.func
+def mesh_vertex(mesh: wp.uint64, point_id: int, scale: wp.vec3, sigma: float, seed: int, shape: int) -> wp.vec3:
+    """Return vertex ``point_id`` of ``mesh`` in the frame of its shape, plus Gaussian noise with std ``sigma``.
+
+    The noise depends only on ``seed``, ``shape`` and ``point_id``, so a vertex moves by the same offset in every step.
+    """
+    p = wp.cw_mul(wp.mesh_get(mesh).points[point_id], scale)
+    if sigma == 0.0:
+        return p
+    rng = wp.rand_init(int(wp.rand_init(seed, shape)), point_id)
+    return p + sigma * wp.vec3(wp.randn(rng), wp.randn(rng), wp.randn(rng))
 
 
 @wp.func
