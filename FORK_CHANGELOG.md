@@ -2,8 +2,6 @@
 
 - `warp.sim` no longer shows a deprecation warning on import.
 - `Model.gravity` and `Model.up_vector` are `np.float32` arrays. (the dtype argument was just wrong before)
-- Adds optional Gaussian noise on mesh vertices during collision detection, set by `Model.sigma_mesh_perturbation` (0, the
-  default, turns it off) and `Model.seed_mesh_perturbation`.
 - Took the Featherstone integrator from rewarped. The mass matrix and its helpers (M, J, P, H, L) and the other values
   of a step are now stored as attributes of the states, not of the integrator. This means that we no longer override
   them each step, and gradients for those can flow correctly through a rollout are correct. Values that depend only on

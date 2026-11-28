@@ -726,31 +726,6 @@ def test_mesh_ground_collision_index(test, device):
     assert_np_equal(model.rigid_contact_normal.numpy()[:3], np.tile([0.0, 1.0, 0.0], (3, 1)))
 
 
-def test_mesh_vertex_perturbation(test, device):
-    """Mesh vertex noise must be zero for sigma 0 and repeat for the same seed."""
-    vertices = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
-    builder = wp.sim.ModelBuilder()
-    builder.add_shape_mesh(body=builder.add_body(m=1.0), mesh=wp.sim.Mesh(vertices=vertices, indices=[0, 1, 2]))
-    model = builder.finalize(device=device)
-    model.rigid_contact_margin = 10.0
-
-    def contact_points(sigma, seed):
-        model.sigma_mesh_perturbation = sigma
-        model.seed_mesh_perturbation = seed
-        wp.sim.collide(model, model.state())
-        count = model.rigid_contact_count.numpy()[0]
-        tids = model.rigid_contact_tids.numpy()[:count]
-        return model.rigid_contact_point0.numpy()[:count][np.argsort(tids)]
-
-    assert_np_equal(contact_points(sigma=0.0, seed=0), vertices)
-
-    perturbed = contact_points(sigma=0.1, seed=0)
-    test.assertGreater(np.abs(perturbed - vertices).min(), 0.0)
-    test.assertLess(np.abs(perturbed - vertices).max(), 1.0)
-    assert_np_equal(contact_points(sigma=0.1, seed=0), perturbed)
-    test.assertGreater(np.abs(contact_points(sigma=0.1, seed=1) - perturbed).min(), 0.0)
-
-
 devices = get_test_devices(mode="basic")
 
 
@@ -762,7 +737,6 @@ add_function_test(TestCollision, "test_vertex_triangle_collision", test_vertex_t
 add_function_test(TestCollision, "test_edge_edge_collision", test_edge_edge_collision, devices=devices)
 add_function_test(TestCollision, "test_particle_collision", test_particle_collision, devices=devices)
 add_function_test(TestCollision, "test_mesh_ground_collision_index", test_mesh_ground_collision_index, devices=devices)
-add_function_test(TestCollision, "test_mesh_vertex_perturbation", test_mesh_vertex_perturbation, devices=devices)
 
 if __name__ == "__main__":
     wp.clear_kernel_cache()

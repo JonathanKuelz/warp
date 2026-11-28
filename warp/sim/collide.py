@@ -43,19 +43,6 @@ TRI_TRI_COLLISION_BUFFER_OVERFLOW_INDEX = wp.constant(3)
 
 
 @wp.func
-def mesh_vertex(mesh: wp.uint64, point_id: int, scale: wp.vec3, sigma: float, seed: int, shape: int) -> wp.vec3:
-    """Return vertex ``point_id`` of ``mesh`` in the frame of its shape, plus Gaussian noise with std ``sigma``.
-
-    The noise depends only on ``seed``, ``shape`` and ``point_id``, so a vertex moves by the same offset in every step.
-    """
-    p = wp.cw_mul(wp.mesh_get(mesh).points[point_id], scale)
-    if sigma == 0.0:
-        return p
-    rng = wp.rand_init(int(wp.rand_init(seed, shape)), point_id)
-    return p + sigma * wp.vec3(wp.randn(rng), wp.randn(rng), wp.randn(rng))
-
-
-@wp.func
 def build_orthonormal_basis(n: wp.vec3):
     """
     Builds an orthonormal basis given a normal vector `n`. Return the two axes that are perpendicular to `n`.
@@ -1130,8 +1117,6 @@ def handle_contact_pairs(
     contact_point_id: wp.array(dtype=int),
     contact_point_limit: wp.array(dtype=int),
     edge_sdf_iter: int,
-    sigma_mesh_perturbation: float,
-    seed_mesh_perturbation: int,
     # outputs
     contact_count: wp.array(dtype=int),
     contact_shape0: wp.array(dtype=int),
@@ -1393,9 +1378,8 @@ def handle_contact_pairs(
 
     elif geo_type_a == wp.sim.GEO_MESH and geo_type_b == wp.sim.GEO_CAPSULE:
         # vertex-based contact
-        body_a_pos = mesh_vertex(
-            geo.source[shape_a], point_id, geo_scale_a, sigma_mesh_perturbation, seed_mesh_perturbation, shape_a
-        )
+        mesh = wp.mesh_get(geo.source[shape_a])
+        body_a_pos = wp.cw_mul(mesh.points[point_id], geo_scale_a)
         p_a_world = wp.transform_point(X_ws_a, body_a_pos)
         # find closest point + contact normal on capsule B
         half_height_b = geo_scale_b[1]
@@ -1449,9 +1433,8 @@ def handle_contact_pairs(
 
     elif geo_type_a == wp.sim.GEO_MESH and geo_type_b == wp.sim.GEO_BOX:
         # vertex-based contact
-        body_a_pos = mesh_vertex(
-            geo.source[shape_a], point_id, geo_scale_a, sigma_mesh_perturbation, seed_mesh_perturbation, shape_a
-        )
+        mesh = wp.mesh_get(geo.source[shape_a])
+        body_a_pos = wp.cw_mul(mesh.points[point_id], geo_scale_a)
         p_a_world = wp.transform_point(X_ws_a, body_a_pos)
         # find closest point + contact normal on box B
         query_b = wp.transform_point(X_sw_b, p_a_world)
@@ -1492,11 +1475,10 @@ def handle_contact_pairs(
 
     elif geo_type_a == wp.sim.GEO_MESH and geo_type_b == wp.sim.GEO_MESH:
         # vertex-based contact
+        mesh = wp.mesh_get(geo.source[shape_a])
         mesh_b = geo.source[shape_b]
 
-        body_a_pos = mesh_vertex(
-            geo.source[shape_a], point_id, geo_scale_a, sigma_mesh_perturbation, seed_mesh_perturbation, shape_a
-        )
+        body_a_pos = wp.cw_mul(mesh.points[point_id], geo_scale_a)
         p_a_world = wp.transform_point(X_ws_a, body_a_pos)
         query_b_local = wp.transform_point(X_sw_b, p_a_world)
 
@@ -1507,7 +1489,6 @@ def handle_contact_pairs(
         min_scale = min(min_scale_a, min_scale_b)
         max_dist = (rigid_contact_margin + thickness) / min_scale
 
-        # the surface of mesh B is not perturbed, only the vertices of mesh A
         res = wp.mesh_query_point_sign_normal(
             mesh_b, wp.cw_div(query_b_local, geo_scale_b), max_dist, sign, face_index, face_u, face_v
         )
@@ -1525,9 +1506,8 @@ def handle_contact_pairs(
 
     elif geo_type_a == wp.sim.GEO_MESH and geo_type_b == wp.sim.GEO_PLANE:
         # vertex-based contact
-        body_a_pos = mesh_vertex(
-            geo.source[shape_a], point_id, geo_scale_a, sigma_mesh_perturbation, seed_mesh_perturbation, shape_a
-        )
+        mesh = wp.mesh_get(geo.source[shape_a])
+        body_a_pos = wp.cw_mul(mesh.points[point_id], geo_scale_a)
         p_a_world = wp.transform_point(X_ws_a, body_a_pos)
         query_b = wp.transform_point(X_sw_b, p_a_world)
         p_b_body = closest_point_plane(geo_scale_b[0], geo_scale_b[1], query_b)
@@ -1739,8 +1719,6 @@ def collide(
                     model.rigid_contact_point_id,
                     model.rigid_contact_point_limit,
                     edge_sdf_iter,
-                    model.sigma_mesh_perturbation,
-                    model.seed_mesh_perturbation,
                 ],
                 outputs=[
                     model.rigid_contact_count,
