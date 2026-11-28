@@ -10,3 +10,9 @@
   previous implementation didn't work for multiple rollouts with different models.
 - Featherstone: the gradient of `body_q`, which each step computes twice (in `eval_fk` and `eval_rigid_fk`), is no
   longer added to `joint_q` twice.
+- `ModelBuilder` now also keeps `shape_density` (one entry per shape) and `body_armature` (one entry per body), also
+  when builders are combined with `add_builder`. Upstream only uses them to compute mass and inertia and then throws
+  them away, but we need them to recompute the inertia inside a tape.
+- Mesh-vs-plane contacts can be limited to the K deepest vertices of each mesh, set by
+  `ModelBuilder.mesh_plane_contact_points` before `finalize()` (0, the default, keeps all vertices like before). Picking
+  the vertices costs roughly K² times the number of vertices per mesh, so this is meant for small K.
