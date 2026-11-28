@@ -12,22 +12,24 @@
   a smooth function over the signed distance between vertex and shape. This results in a normal force that is
   differentiable w.r.t. the signed distance (up to `rigid_contact_margin`) AND does (approximately) not depend on how
   fine a mesh is.
-
-### New features that are bugfixes if seen from the perspetive of gradient computation for dynamic attributs
-- Took the Featherstone integrator from rewarped. The mass matrix and its helpers (M, J, P, H, L) and the other values
-  of a step are now stored as attributes of the states, not of the integrator. This means that we no longer override
-  them each step, and gradients for those can flow correctly through a rollout are correct. Values that depend only on
-  the model, such as the spatial inertia, are stored on the model (`model.fs_*`).
-- Featherstone: `update_mass_matrix_every` counts steps along "the chain of states", no longer calls to `simulate`. The
-  previous implementation didn't work for multiple rollouts with different models.
-- Featherstone: the gradient of `body_q`, which each step computes twice (in `eval_fk` and `eval_rigid_fk`), is no
-  longer added to `joint_q` twice.
 - `ModelBuilder` stores/keeps `shape_density` (one entry per shape) and `body_armature` (one entry per body), also
   when builders are combined with `add_builder`. Originally, they were used to compute mass and inertia and then thrown
   away.
 
+## Gradient fixes
+
+- Took the Featherstone integrator from rewarped. The mass matrix and its helpers (M, J, P, H, L) and the other values
+  of a step are now stored as attributes of the states, not of the integrator. This means that we no longer overwrite
+  them each step, so gradients flow correctly through a rollout. Values that depend only on the model, such as the
+  spatial inertia, are stored on the model (`model.fs_*`).
+- Featherstone: the gradient of `body_q`, which each step computes twice (in `eval_fk` and `eval_rigid_fk`), is no
+  longer added to `joint_q` twice.
+
 ## Bugfixes
+
 - `Model.gravity` and `Model.up_vector` are `np.float32` arrays. (the dtype argument was just wrong before)
+- Featherstone: `update_mass_matrix_every` counts steps along "the chain of states", no longer calls to `simulate`. The
+  previous implementation didn't work for a new rollout on new states, even with the same model.
 - Adapt the Featherstone integrator to simulate each articulation in a frame centered at its root body, not at the world
   origin. In world coordinates, the mass matrix loses float32 precision far from the origin (the Cholesky decomposition
   fails beyond about 250 m). `State.joint_qd` keeps its meaning, but an armature on a floating base now acts about the
