@@ -639,7 +639,7 @@ class Model:
         rigid_contact_max_limited (int): Maximum number of potential rigid body contact points to generate respecting the `rigid_mesh_contact_max` limit.
         rigid_mesh_contact_max (int): Maximum number of rigid body contact points to generate per mesh (0 = unlimited, default)
         mesh_plane_contact_points (int): Number of deepest mesh vertices used for mesh-vs-plane contacts (0 = all vertices, default)
-        contact_smoothing (float): Smoothing length eps of the pressure-field contact law for mesh vertex contacts (0 = legacy law, default)
+        contact_smoothing (float): Smoothing length eps of the pressure-field contact law for mesh vertex contacts (0 = legacy law, default). Contacts exist only within `rigid_contact_margin`, so the margin should be several times eps.
         contact_area_ref (float): Reference area of the pressure-field law; a vertex contact is weighted by its lumped area / contact_area_ref (0 = legacy law, default)
         rigid_contact_margin (float): Contact margin for generation of rigid body contacts
         rigid_contact_torsional_friction (float): Torsional friction coefficient for rigid body contacts (used by :class:`XPBDIntegrator`)
@@ -1358,7 +1358,8 @@ class ModelBuilder:
         self.mesh_plane_contact_points = 0  # 0 = all vertices
 
         # pressure-field contact law for mesh vertex contacts (active only if both are > 0, otherwise the legacy law):
-        # smoothing length eps of the penetration and reference area of the lumped vertex area weight
+        # smoothing length eps of the penetration and reference area of the lumped vertex area weight. Contacts exist
+        # only within rigid_contact_margin, so the margin should be several times contact_smoothing.
         self.contact_smoothing = 0.0
         self.contact_area_ref = 0.0
 

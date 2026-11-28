@@ -1232,9 +1232,10 @@ def handle_contact_pairs(
     contact_weight: wp.array(dtype=float),
 ):
     """
-    contact_weight receives the lumped vertex area times inv_contact_area_ref (pressure-field law) for contacts of a
-    mesh vertex (shape a is the mesh), and -1 (legacy law) for all other contacts, for all contacts if
-    inv_contact_area_ref is 0, and for the K deepest vertex contacts (mesh_plane_contact_points > 0).
+    contact_weight tells :func:`eval_rigid_contacts` which contact law to use. A contact at a mesh vertex gets the
+    lumped area of that vertex times inv_contact_area_ref, and then uses the pressure-field law. Every other contact
+    gets -1 and uses the legacy law. That includes all contacts when inv_contact_area_ref is 0, and the contacts of the
+    K deepest vertices (mesh_plane_contact_points > 0).
     """
     tid = wp.tid()
     shape_a = contact_broad_shape0[tid]
@@ -1678,11 +1679,6 @@ def handle_contact_pairs(
         contact_weight[index] = weight
 
 
-def pressure_contacts_enabled(model: Model) -> bool:
-    """Whether mesh vertex contacts use the pressure-field law (both contact_smoothing and contact_area_ref > 0)."""
-    return getattr(model, "contact_smoothing", 0.0) > 0.0 and getattr(model, "contact_area_ref", 0.0) > 0.0
-
-
 def collide(
     model: Model,
     state: State,
@@ -1707,9 +1703,9 @@ def collide(
 
     # number of deepest mesh vertices used for mesh-vs-plane contacts (0 = all vertices)
     mesh_plane_contact_points = int(getattr(model, "mesh_plane_contact_points", 0))
-    # the pressure-field law weights mesh vertex contacts by lumped area / contact_area_ref (0 = legacy law)
+    # mesh vertex contacts use the pressure-field law if both of its parameters are set (0 = legacy law)
     inv_contact_area_ref = 0.0
-    if pressure_contacts_enabled(model) and model.mesh_face_shape is not None and len(model.mesh_face_shape):
+    if model.contact_smoothing > 0.0 and model.contact_area_ref > 0.0 and model.mesh_face_shape is not None:
         inv_contact_area_ref = 1.0 / model.contact_area_ref
 
     with wp.ScopedTimer("collide", False):
@@ -1848,7 +1844,12 @@ def collide(
                 wp.launch(
                     kernel=accumulate_mesh_vertex_area,
                     dim=len(model.mesh_face_shape),
-                    inputs=[model.mesh_face_shape, model.mesh_face_index, model.shape_mesh_vertex_start, model.shape_geo],
+                    inputs=[
+                        model.mesh_face_shape,
+                        model.mesh_face_index,
+                        model.shape_mesh_vertex_start,
+                        model.shape_geo,
+                    ],
                     outputs=[model.mesh_vertex_area],
                     device=model.device,
                 )
