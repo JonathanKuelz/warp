@@ -2,8 +2,9 @@
 
 - `warp.sim`: no deprecation warning on import.
 - `Model`: gravity and up vector stored as `np.float32`.
-- Optional mesh vertex perturbation (`collide.py`, `model.py`).
-- Featherstone replaced by the rewarped integrator; the original is `integrator_featherstone_deprecated.py`.
+- Optional mesh vertex perturbation (`Model.sigma_mesh_perturbation`, `Model.seed_mesh_perturbation`).
+- Featherstone replaced by the rewarped integrator, which keeps the step buffers on the states.
+  `update_mass_matrix_every` counts steps along the chain of states, not calls to `simulate`.
 - Featherstone: overwritten `body_q` adjoint is zeroed, so `eval_fk` is not back-propagated twice.
 - `ModelBuilder` records `shape_density` and `body_armature`.
 - Mesh-vs-plane contacts: `mesh_plane_contact_points` uses the K deepest vertices per mesh.
