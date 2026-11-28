@@ -908,14 +908,14 @@ def pressure_contact_force(
         vt (wp.vec3): Relative tangential velocity.
         n (wp.vec3): Contact normal in world frame, from shape b to shape a.
         weight (float): Area that the vertex covers on its mesh (a third of each triangle around it), divided by
-            contact_area_ref, >= 0.
+            contact_area_ref. Must be >= 0.
         ke (float): Normal stiffness of a vertex with weight 1, i.e. of a patch of area contact_area_ref.
-        kd (float): Normal damping of a vertex with weight 1, only opposes approach.
-        kf (float): Friction stiffness of a vertex with weight 1, capped by mu times the normal force (Coulomb).
+        kd (float): Normal damping of a vertex with weight 1. It acts only while the shapes approach.
+        kf (float): Friction stiffness of a vertex with weight 1. The friction force is capped at mu times the normal
+            force.
         mu (float): Friction coefficient.
-        eps (float): Smoothing length of the penetration (model.contact_smoothing), > 0.
-        friction_smoothing (float): The delta value for the Huber norm (see :func:`warp.math.norm_huber`) used for the
-            friction velocity normalization.
+        eps (float): Smoothing length of the penetration (`model.contact_smoothing`). Must be > 0.
+        friction_smoothing (float): Delta of the Huber norm (`wp.norm_huber`) that smooths the slip speed `|vt|`.
     """
     s = eps * contact_softplus(-d / eps)
     fn = -weight * ke * s
@@ -1047,9 +1047,9 @@ def eval_rigid_contacts(
     if contact_smoothing > 0.0:
         weight = contact_weight[tid]
         if weight >= 0.0:
-            # pressure-field law: slip velocity and moment arm on the contact surface (the vertex projected along n
-            # onto the other shape), not at the penetrating vertex. At depth d a vertex of a rolling body moves at
-            # omega * d relative to the surface, which the legacy evaluation turns into rolling resistance.
+            # pressure-field law: take the slip velocity and the moment arm at the vertex projected along n onto the
+            # surface of shape b. At depth d the vertex of a rolling body moves at omega * |d| relative to that
+            # surface, which the legacy law turns into rolling resistance.
             bx_a = bx_a - n * d
             r_a = r_a - n * d
 

@@ -727,8 +727,8 @@ def test_mesh_ground_collision_index(test, device):
 
 
 def build_cube_on_ground(device, contact_smoothing, contact_area_ref, mesh_plane_contact_points=0):
-    """Build a unit cube mesh with its center at y = 0.45, so 5 cm deep in the ground, with all 8 vertices inside the
-    contact margin."""
+    """Return a model of a unit cube mesh with its center at y = 0.45, so its bottom face is 5 cm below the ground
+    plane y = 0. All 8 vertices are inside the contact margin."""
     vertices = np.array([[x, y, z] for x in (-0.5, 0.5) for y in (-0.5, 0.5) for z in (-0.5, 0.5)])
     quads = [(0, 1, 3, 2), (4, 5, 7, 6), (0, 1, 5, 4), (2, 3, 7, 6), (0, 2, 6, 4), (1, 3, 7, 5)]
     indices = [i for a, b, c, d in quads for i in (a, b, c, a, c, d)]
@@ -769,11 +769,10 @@ def test_pressure_contact_weights(test, device):
 
 
 def test_pressure_contact_rolling_without_slip(test, device):
-    """A cube that rolls along the ground without slipping gets no friction from the pressure-field law, because the
-    slip velocity is taken on the ground surface and not at the penetrating vertices."""
+    """A cube that rolls on the ground without slipping must get no friction from the pressure-field law."""
     model = build_cube_on_ground(device, contact_smoothing=0.01, contact_area_ref=0.5)
     state = model.state()
-    # spin about z, with the center moving so that no point of the ground plane y = 0 moves along x
+    # spin about z, with a center velocity that leaves the body points on the ground plane y = 0 at rest along x
     omega, center_height = 2.0, 0.45
     state.body_qd.assign([wp.spatial_vector(0.0, 0.0, omega, -omega * center_height, 0.0, 0.0)])
     wp.sim.collide(model, state)
