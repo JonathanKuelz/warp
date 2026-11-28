@@ -1,17 +1,6 @@
-## Changes in this fork (vs NVIDIA/warp 1049c9e9)
+## Changes in this fork
 
-- `warp.sim`: no deprecation warning on import.
-- `Model`: gravity and up vector stored as `np.float32`.
-- Featherstone replaced by the rewarped integrator, which keeps the step buffers on the states.
-  `update_mass_matrix_every` counts steps along the chain of states, not calls to `simulate`.
-- Featherstone: overwritten `body_q` adjoint is zeroed, so `eval_fk` is not back-propagated twice.
-- `ModelBuilder` records `shape_density` and `body_armature`.
-- Mesh-vs-plane contacts: `mesh_plane_contact_points` uses the K deepest vertices per mesh.
-- Pressure-field contact law for mesh shapes (`contact_smoothing`, `contact_area_ref`), off by default. Its slip
-  velocity and moment arm are taken on the contact surface (the vertex projected along the normal), so a rolling body
-  does not see the depth-dependent slip of its penetrating vertices.
-- Featherstone simulates each articulation in a frame at its root body, accurate far from the origin.
-- Test: `warp/tests/sim/test_featherstone_origin.py`.
+[FORK_CHANGELOG.md](FORK_CHANGELOG.md) lists the changes of this fork against NVIDIA/warp.
 
 [![PyPI version](https://badge.fury.io/py/warp-lang.svg)](https://badge.fury.io/py/warp-lang)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)

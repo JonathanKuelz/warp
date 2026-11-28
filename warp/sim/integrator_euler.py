@@ -896,17 +896,19 @@ def pressure_contact_force(
     eps: float,
     friction_smoothing: float,
 ):
-    """Pressure-field contact force of one mesh vertex, in the sign convention of eval_rigid_contacts (f_total).
+    """Return the pressure-field contact force of one mesh vertex, signed like `f_total` in `eval_rigid_contacts`.
 
-    The penalty acts on the smooth penetration s = eps * softplus(-d / eps) and is scaled by
-    weight = vertex area / reference area, so the total force of a mesh does not grow with the number of its vertices.
+    The penalty acts on the smooth penetration `s = eps * softplus(-d / eps)` in place of `max(-d, 0)`, so the force is
+    smooth at d = 0. `weight` scales the force, so the total force of a mesh does not grow with the number of its
+    vertices in contact.
 
     Args:
         d (float): Signed distance between the contact points along n, negative when penetrating.
         vn (float): Relative normal velocity along n, negative when approaching.
         vt (wp.vec3): Relative tangential velocity.
         n (wp.vec3): Contact normal in world frame, from shape b to shape a.
-        weight (float): Vertex area (a third of each adjacent triangle) / contact_area_ref, >= 0.
+        weight (float): Area that the vertex covers on its mesh (a third of each triangle around it), divided by
+            contact_area_ref, >= 0.
         ke (float): Normal stiffness of a vertex with weight 1, i.e. of a patch of area contact_area_ref.
         kd (float): Normal damping of a vertex with weight 1, only opposes approach.
         kf (float): Friction stiffness of a vertex with weight 1, capped by mu times the normal force (Coulomb).
@@ -917,7 +919,7 @@ def pressure_contact_force(
     """
     s = eps * contact_softplus(-d / eps)
     fn = -weight * ke * s
-    # damping only opposes approach, as in the legacy law, but is switched on smoothly
+    # damping acts only while approaching (vn < 0) and fades in over about eps around d = 0
     fd = weight * kd * wp.min(vn, 0.0) * contact_sigmoid(-d / eps)
     ft = wp.vec3(0.0)
     vs = wp.norm_huber(vt, delta=friction_smoothing)
@@ -938,7 +940,7 @@ def apply_contact_force(
     f_total: wp.vec3,
     force_in_world_frame: bool,
 ):
-    """Accumulate the contact force f_total (sign convention of eval_rigid_contacts) on both bodies."""
+    """Add the contact force `f_total`, signed as in `eval_rigid_contacts`, to `body_f` of both bodies."""
     if body_a >= 0:
         if force_in_world_frame:
             wp.atomic_add(body_f, body_a, wp.spatial_vector(wp.cross(bx_a, f_total), f_total))
@@ -973,8 +975,8 @@ def eval_rigid_contacts(
     # outputs
     body_f: wp.array(dtype=wp.spatial_vector),
 ):
-    """Penalty contact forces. Mesh vertex contacts with a weight >= 0 (see collide) use the pressure-field law
-    (pressure_contact_force) if contact_smoothing > 0; all other contacts use the legacy law below."""
+    """Accumulate penalty contact forces into `body_f`. If `contact_smoothing` > 0, contacts with `contact_weight`
+    >= 0 use the pressure-field law of `pressure_contact_force`. All other contacts use the legacy law."""
     tid = wp.tid()
 
     count = contact_count[0]
