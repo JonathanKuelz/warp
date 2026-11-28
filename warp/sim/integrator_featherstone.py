@@ -1957,7 +1957,7 @@ class FeatherstoneIntegrator(Integrator):
 
                 # the articulation frame moves with the mass matrix, which may be reused over several steps; it is
                 # detached since the dynamics do not depend on it
-                if self._step % self.update_mass_matrix_every == 0:
+                if update_mass_matrix:
                     wp.launch(
                         eval_articulation_origin,
                         dim=model.articulation_count,
