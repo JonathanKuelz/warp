@@ -639,8 +639,8 @@ class Model:
         rigid_contact_max_limited (int): Maximum number of potential rigid body contact points to generate respecting the `rigid_mesh_contact_max` limit.
         rigid_mesh_contact_max (int): Maximum number of rigid body contact points to generate per mesh (0 = unlimited, default)
         mesh_plane_contact_points (int): Number of deepest mesh vertices used for mesh-vs-plane contacts (0 = all vertices, default)
-        contact_smoothing (float): Smoothing length eps of the pressure-field contact law for mesh vertex contacts (0 = legacy law, default). Contacts exist only within `rigid_contact_margin`, so the margin should be several times eps.
-        contact_area_ref (float): Reference area of the pressure-field law; a vertex contact is weighted by its lumped area / contact_area_ref (0 = legacy law, default)
+        contact_smoothing (float): Smoothing length of the pressure-field contact law for mesh vertex contacts (0 = legacy law, default). Set `rigid_contact_margin` to several times this value, since no contacts exist beyond the margin.
+        contact_area_ref (float): Reference area of the pressure-field law. A vertex contact is weighted by its lumped area divided by this value (0 = legacy law, default)
         rigid_contact_margin (float): Contact margin for generation of rigid body contacts
         rigid_contact_torsional_friction (float): Torsional friction coefficient for rigid body contacts (used by :class:`XPBDIntegrator`)
         rigid_contact_rolling_friction (float): Rolling friction coefficient for rigid body contacts (used by :class:`XPBDIntegrator`)
@@ -654,8 +654,8 @@ class Model:
         rigid_contact_thickness (array): Total contact thickness, shape [rigid_contact_max], float
         rigid_contact_weight (array): Area weight of a mesh vertex contact for the pressure-field law (-1 = legacy law), shape [rigid_contact_max], float
         shape_mesh_vertex_start (array): Offset of a mesh shape's vertices in mesh_vertex_area (-1 for other shapes), shape [shape_count], int
-        mesh_vertex_area (array): Lumped vertex areas (a third of the adjacent triangle areas) of all mesh shapes, recomputed by :func:`collide`, float
-        mesh_face_shape (array): Mesh shape of every triangle in mesh_vertex_area's layout, int
+        mesh_vertex_area (array): Lumped area of every vertex of all mesh shapes (a third of the area of each adjacent triangle), recomputed by :func:`collide`, float
+        mesh_face_shape (array): Shape index of every triangle of all mesh shapes, int
         mesh_face_index (array): Index of every triangle within its mesh, int
         rigid_contact_shape0 (array): Index of shape 0 per contact, shape [rigid_contact_max], int
         rigid_contact_shape1 (array): Index of shape 1 per contact, shape [rigid_contact_max], int
@@ -1357,9 +1357,9 @@ class ModelBuilder:
         # number of deepest mesh vertices used for mesh-vs-plane contacts
         self.mesh_plane_contact_points = 0  # 0 = all vertices
 
-        # pressure-field contact law for mesh vertex contacts (active only if both are > 0, otherwise the legacy law):
-        # smoothing length eps of the penetration and reference area of the lumped vertex area weight. Contacts exist
-        # only within rigid_contact_margin, so the margin should be several times contact_smoothing.
+        # smoothing length and reference area of the pressure-field contact law for mesh vertex contacts, which is
+        # active only if both are > 0. Set rigid_contact_margin to several times contact_smoothing, since no contacts
+        # exist beyond the margin.
         self.contact_smoothing = 0.0
         self.contact_area_ref = 0.0
 
@@ -4592,8 +4592,8 @@ class ModelBuilder:
         )
 
     def _finalize_mesh_vertex_area_layout(self, m: Model, requires_grad: bool):
-        """One flat lumped-vertex-area array over all mesh shapes (per-shape offsets) and a flat triangle list, so that
-        :func:`collide` can recompute the areas from the current mesh vertices with one kernel launch."""
+        """Allocate the flat vertex area array of all mesh shapes with per-shape offsets, and the flat triangle list
+        that :func:`collide` reads to recompute the areas."""
         vertex_start, face_shape, face_index = [], [], []
         num_vertices = 0
         for shape, geo in enumerate(self.shape_geo_src):

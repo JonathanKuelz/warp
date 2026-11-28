@@ -727,7 +727,7 @@ def test_mesh_ground_collision_index(test, device):
 
 
 def make_cube_on_ground(device, contact_smoothing, contact_area_ref, mesh_plane_contact_points=0):
-    """A unit cube mesh whose lowest face is 5 cm below the ground, with all 8 vertices inside the contact margin."""
+    """Return the contact weights of a unit cube mesh 5 cm deep in the ground, with all 8 vertices inside the margin."""
     vertices = np.array([[x, y, z] for x in (-0.5, 0.5) for y in (-0.5, 0.5) for z in (-0.5, 0.5)])
     quads = [(0, 1, 3, 2), (4, 5, 7, 6), (0, 1, 5, 4), (2, 3, 7, 6), (0, 2, 6, 4), (1, 3, 7, 5)]
     indices = [i for a, b, c, d in quads for i in (a, b, c, a, c, d)]
