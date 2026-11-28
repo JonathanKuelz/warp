@@ -1040,7 +1040,7 @@ def eval_rigid_contacts(
     body_f: wp.array(dtype=wp.spatial_vector),
 ):
     """Accumulate penalty contact forces into `body_f`. If `contact_smoothing` > 0, contacts with `contact_weight`
-    >= 0 use the pressure-field law of `eval_pressure_contact`. All other contacts use the legacy law."""
+    >= 0 use the pressure-field law of `eval_pressure_contact`. All other contacts use the default law."""
     tid = wp.tid()
 
     count = contact_count[0]

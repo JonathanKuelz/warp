@@ -1289,7 +1289,7 @@ def handle_contact_pairs(
     distance = 1.0e6
     u = float(0.0)
     thickness = thickness_a + thickness_b
-    area_vertex = int(-1)  # mesh vertex of shape a whose area weights this contact (-1 for the legacy law)
+    area_vertex = int(-1)  # mesh vertex of shape a whose area weights this contact (-1 for the default law)
 
     if geo_type_a == wp.sim.GEO_SPHERE:
         p_a_world = wp.transform_get_translation(X_ws_a)
@@ -1631,7 +1631,7 @@ def handle_contact_pairs(
                 geo.source[shape_a], point_id, geo_scale_a, X_ws_a, X_ws_b, X_sw_b, geo_scale_b
             )
         else:
-            area_vertex = vertex_id  # the K deepest vertices keep the legacy law
+            area_vertex = vertex_id  # the K deepest vertices use the default law
         body_a_pos = wp.cw_mul(mesh.points[vertex_id], geo_scale_a)
         p_a_world = wp.transform_point(X_ws_a, body_a_pos)
         query_b = wp.transform_point(X_sw_b, p_a_world)
@@ -1709,7 +1709,7 @@ def collide(
 
     # number of deepest mesh vertices used for mesh-vs-plane contacts (0 = all vertices)
     mesh_plane_contact_points = int(getattr(model, "mesh_plane_contact_points", 0))
-    # inverse reference area of the pressure-field law, or 0 for the legacy law
+    # inverse reference area of the pressure-field law, or 0 for the default law
     inv_contact_area_ref = 0.0
     if model.contact_smoothing > 0.0 and model.contact_area_ref > 0.0 and model.mesh_face_shape is not None:
         inv_contact_area_ref = 1.0 / model.contact_area_ref

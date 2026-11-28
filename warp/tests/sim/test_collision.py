@@ -759,7 +759,7 @@ def test_pressure_contact_weights(test, device):
     # the vertex areas of a closed mesh add up to its surface area, 6 for the unit cube
     test.assertAlmostEqual(float(weights.sum()), 6.0 / 0.5, places=4)
 
-    # the legacy law (-1) is used when the pressure law is off, and for the K deepest vertex contacts
+    # the default law (-1) is used when the pressure law is off, and for the K deepest vertex contacts
     assert_np_equal(cube_contact_weights(device, contact_smoothing=0.0, contact_area_ref=0.5), np.full(8, -1.0))
     assert_np_equal(cube_contact_weights(device, contact_smoothing=0.01, contact_area_ref=0.0), np.full(8, -1.0))
     assert_np_equal(
@@ -793,7 +793,7 @@ def eval_pressure_contact_force(d: wp.array(dtype=float), eps: float, ke: float,
 
 
 def test_pressure_contact_force(test, device):
-    """Deep in contact the pressure law equals the legacy penalty ke * d, and at d = 0 it does not jump to zero."""
+    """Deep in contact the pressure law equals the default penalty ke * d, and at d = 0 it does not jump to zero."""
     eps, ke = 1.0e-3, 1.0e4
     d = wp.array([-0.1, 0.0, 10.0 * eps], dtype=float, device=device)
     f = wp.zeros(3, dtype=wp.vec3, device=device)
