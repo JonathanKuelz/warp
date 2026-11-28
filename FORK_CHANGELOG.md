@@ -10,3 +10,7 @@
   previous implementation didn't work for multiple rollouts with different models.
 - Featherstone: the gradient of `body_q`, which each step computes twice (in `eval_fk` and `eval_rigid_fk`), is no
   longer added to `joint_q` twice.
+- `ModelBuilder` stores/keeps `shape_density` (one entry per shape) and `body_armature` (one entry per body), also
+  when builders are combined with `add_builder`. Originally, they were used to compute mass and inertia and then thrown
+  away.
+- New option: Mesh-vs-plane contacts can be limited to the K deepest vertices of each mesh.
