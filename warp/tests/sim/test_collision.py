@@ -726,6 +726,63 @@ def test_mesh_ground_collision_index(test, device):
     assert_np_equal(model.rigid_contact_normal.numpy()[:3], np.tile([0.0, 1.0, 0.0], (3, 1)))
 
 
+def make_cube_on_ground(device, contact_smoothing, contact_area_ref, mesh_plane_contact_points=0):
+    """Return the contact weights of a unit cube mesh 5 cm deep in the ground, with all 8 vertices inside the margin."""
+    vertices = np.array([[x, y, z] for x in (-0.5, 0.5) for y in (-0.5, 0.5) for z in (-0.5, 0.5)])
+    quads = [(0, 1, 3, 2), (4, 5, 7, 6), (0, 1, 5, 4), (2, 3, 7, 6), (0, 2, 6, 4), (1, 3, 7, 5)]
+    indices = [i for a, b, c, d in quads for i in (a, b, c, a, c, d)]
+    builder = wp.sim.ModelBuilder()
+    # nonzero mass, since bodies without mass get no contacts
+    body = builder.add_body(origin=wp.transform((0.0, 0.45, 0.0), wp.quat_identity()), m=1.0)
+    builder.add_shape_mesh(body=body, mesh=wp.sim.Mesh(vertices=vertices, indices=indices))
+    builder.rigid_contact_margin = 2.0
+    builder.contact_smoothing = contact_smoothing
+    builder.contact_area_ref = contact_area_ref
+    builder.mesh_plane_contact_points = mesh_plane_contact_points
+    model = builder.finalize(device=device)
+    wp.sim.collide(model, model.state())
+    count = model.rigid_contact_count.numpy()[0]
+    return model.rigid_contact_weight.numpy()[:count]
+
+
+def test_pressure_contact_weights(test, device):
+    """With the pressure-field law, each vertex contact is weighted by the area it covers / contact_area_ref."""
+    weights = make_cube_on_ground(device, contact_smoothing=0.01, contact_area_ref=0.5)
+    test.assertEqual(len(weights), 8)
+    test.assertTrue(np.all(weights > 0.0))
+    # the vertex areas of a closed mesh add up to its surface area, 6 for the unit cube
+    test.assertAlmostEqual(float(weights.sum()), 6.0 / 0.5, places=4)
+
+    # the legacy law (-1) is used when the pressure law is off, and for the K deepest vertex contacts
+    assert_np_equal(make_cube_on_ground(device, contact_smoothing=0.0, contact_area_ref=0.5), np.full(8, -1.0))
+    assert_np_equal(make_cube_on_ground(device, contact_smoothing=0.01, contact_area_ref=0.0), np.full(8, -1.0))
+    assert_np_equal(
+        make_cube_on_ground(device, contact_smoothing=0.01, contact_area_ref=0.5, mesh_plane_contact_points=4),
+        np.full(4, -1.0),
+    )
+
+
+@wp.kernel
+def eval_pressure_contact_force(d: wp.array(dtype=float), eps: float, ke: float, f: wp.array(dtype=wp.vec3)):
+    tid = wp.tid()
+    n = wp.vec3(0.0, 1.0, 0.0)
+    f[tid] = wp.sim.integrator_euler.pressure_contact_force(
+        d[tid], 0.0, wp.vec3(0.0), n, 1.0, ke, 0.0, 0.0, 0.0, eps, 1.0
+    )
+
+
+def test_pressure_contact_force(test, device):
+    """Deep in contact the pressure law equals the legacy penalty ke * d, and at d = 0 it does not jump to zero."""
+    eps, ke = 1.0e-3, 1.0e4
+    d = wp.array([-0.1, 0.0, 10.0 * eps], dtype=float, device=device)
+    f = wp.zeros(3, dtype=wp.vec3, device=device)
+    wp.launch(eval_pressure_contact_force, dim=3, inputs=[d, eps, ke], outputs=[f], device=device)
+    fy = f.numpy()[:, 1]
+    test.assertAlmostEqual(fy[0], -0.1 * ke, delta=1.0e-3 * ke)
+    test.assertAlmostEqual(fy[1], -ke * eps * np.log(2.0), delta=1.0e-6 * ke)
+    test.assertLess(abs(fy[2]), 1.0e-4 * ke * eps)
+
+
 devices = get_test_devices(mode="basic")
 
 
@@ -737,6 +794,8 @@ add_function_test(TestCollision, "test_vertex_triangle_collision", test_vertex_t
 add_function_test(TestCollision, "test_edge_edge_collision", test_edge_edge_collision, devices=devices)
 add_function_test(TestCollision, "test_particle_collision", test_particle_collision, devices=devices)
 add_function_test(TestCollision, "test_mesh_ground_collision_index", test_mesh_ground_collision_index, devices=devices)
+add_function_test(TestCollision, "test_pressure_contact_weights", test_pressure_contact_weights, devices=devices)
+add_function_test(TestCollision, "test_pressure_contact_force", test_pressure_contact_force, devices=devices)
 
 if __name__ == "__main__":
     wp.clear_kernel_cache()
