@@ -2,7 +2,6 @@
 
 - `warp.sim`: no deprecation warning on import.
 - `Model`: gravity and up vector stored as `np.float32`.
-- Optional mesh vertex perturbation (`Model.sigma_mesh_perturbation`, `Model.seed_mesh_perturbation`).
 - Featherstone replaced by the rewarped integrator, which keeps the step buffers on the states.
   `update_mass_matrix_every` counts steps along the chain of states, not calls to `simulate`.
 - Featherstone: overwritten `body_q` adjoint is zeroed, so `eval_fk` is not back-propagated twice.
