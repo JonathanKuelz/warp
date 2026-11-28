@@ -511,7 +511,6 @@ class Model:
     Attributes:
         requires_grad (float): Indicates whether the model was finalized (see :meth:`ModelBuilder.finalize`) with gradient computation enabled
         num_envs (int): Number of articulation environments that were added to the ModelBuilder via `add_builder`
-        iteration_nr (int): Can be set to indicate that his model is the result after n iterative refinements.
 
         particle_q (array): Particle positions, shape [particle_count, 3], float
         particle_qd (array): Particle velocities, shape [particle_count, 3], float
@@ -659,7 +658,9 @@ class Model:
         rigid_contact_point_id (array): Contact point ID, shape [rigid_contact_max], int
         rigid_contact_point_limit (array): Contact point limit, shape [rigid_contact_max], int
 
-        sigma_mesh_perturbation (float): If >0, defines a standard deviation for randomized perturbations applied to mesh vertices
+        sigma_mesh_perturbation (float): Standard deviation of the Gaussian noise that :func:`collide` adds to mesh
+            vertices in vertex contacts, 0 turns it off. Mesh surfaces that other shapes are tested against stay as is.
+        seed_mesh_perturbation (int): Seed of the mesh vertex noise. The same seed gives the same offset for each vertex.
 
         ground (bool): Whether the ground plane and ground contacts are enabled
         ground_plane (array): Ground plane 3D normal and offset, shape [4], float
@@ -695,7 +696,6 @@ class Model:
     def __init__(self, device=None):
         self.requires_grad = False
         self.num_envs = 0
-        self.iteration_nr: int = 0
 
         self.particle_q = None
         self.particle_qd = None
@@ -843,6 +843,7 @@ class Model:
         self.rigid_contact_point_limit = None
 
         self.sigma_mesh_perturbation: float = 0.0
+        self.seed_mesh_perturbation: int = 0
 
         # toggles ground contact for all shapes
         self.ground = True
@@ -4591,7 +4592,7 @@ class ModelBuilder:
             # -------------------------------------
             # construct Model (non-time varying) data
 
-            m = Model(device, )
+            m = Model(device)
             m.requires_grad = requires_grad
 
             m.ground_plane_params = self._ground_params["plane"]

@@ -28,16 +28,16 @@ from .model import PARTICLE_FLAG_ACTIVE, ModelShapeGeometry
 
 
 @wp.func
-def simple_three_hash(x1: int, x2: int, x3: int) -> int:
-    """A simple hash function for three integers."""
-    return (x1 * 73856093) ^ (x2 * 19349663) ^ (x3 * 83492791) % 1048576
+def mesh_vertex(mesh: wp.uint64, point_id: int, scale: wp.vec3, sigma: float, seed: int, shape: int) -> wp.vec3:
+    """Return vertex ``point_id`` of ``mesh`` in the shape frame, plus Gaussian noise with standard deviation ``sigma``.
 
-
-@wp.func
-def gaussian_perturbation(p: wp.vec3, sigma: float, seed: int, geo_id: int, point_id: int) -> wp.vec3:
-    """Adds a gaussian perturbation with standard deviation sigma to p; seed, geo_id and point_id select the sample."""
-    state = wp.rand_init(simple_three_hash(seed, geo_id, point_id))
-    return p + wp.vec3(wp.randn(state), wp.randn(state), wp.randn(state)) * sigma
+    The noise depends only on ``seed``, ``shape`` and ``point_id``, so a vertex moves by the same offset in every step.
+    """
+    p = wp.cw_mul(wp.mesh_get(mesh).points[point_id], scale)
+    if sigma == 0.0:
+        return p
+    rng = wp.rand_init(int(wp.rand_init(seed, shape)), point_id)
+    return p + sigma * wp.vec3(wp.randn(rng), wp.randn(rng), wp.randn(rng))
 
 
 # types of triangle's closest point to a point
@@ -1131,8 +1131,8 @@ def handle_contact_pairs(
     contact_point_id: wp.array(dtype=int),
     contact_point_limit: wp.array(dtype=int),
     edge_sdf_iter: int,
-    sigma_perturbation: float,
-    seed_perturbation: int,
+    sigma_mesh_perturbation: float,
+    seed_mesh_perturbation: int,
     # outputs
     contact_count: wp.array(dtype=int),
     contact_shape0: wp.array(dtype=int),
@@ -1146,14 +1146,6 @@ def handle_contact_pairs(
     contact_pairwise_counter: wp.array(dtype=int),
     contact_tids: wp.array(dtype=int),
 ):
-    """
-    Custom changes made in this function:
-    The function now supports & expects the parameters "sigma_perturbation" and "seed_perturbation" that parameterize a
-    random distortion of mesh vertices. Sigma distortion specifies the amplitude of distortion, and setting it to zero
-    corresponds to the default kernel. seed_perturbation is useful to control randomness in the process: through random
-    seeding, we ensure that the same mesh vertex of the same geo is distorted in the same way if seed_perturbation is
-    the same, but if one of these indices differ, distortion will be different, soo.
-    """
     tid = wp.tid()
     shape_a = contact_broad_shape0[tid]
     shape_b = contact_broad_shape1[tid]
@@ -1402,10 +1394,9 @@ def handle_contact_pairs(
 
     elif geo_type_a == wp.sim.GEO_MESH and geo_type_b == wp.sim.GEO_CAPSULE:
         # vertex-based contact
-        mesh = wp.mesh_get(geo.source[shape_a])
-        body_a_pos = wp.cw_mul(mesh.points[point_id], geo_scale_a)
-        if sigma_perturbation != 0.0:
-            body_a_pos = gaussian_perturbation(body_a_pos, sigma_perturbation, seed_perturbation, shape_a, point_id)
+        body_a_pos = mesh_vertex(
+            geo.source[shape_a], point_id, geo_scale_a, sigma_mesh_perturbation, seed_mesh_perturbation, shape_a
+        )
         p_a_world = wp.transform_point(X_ws_a, body_a_pos)
         # find closest point + contact normal on capsule B
         half_height_b = geo_scale_b[1]
@@ -1459,10 +1450,9 @@ def handle_contact_pairs(
 
     elif geo_type_a == wp.sim.GEO_MESH and geo_type_b == wp.sim.GEO_BOX:
         # vertex-based contact
-        mesh = wp.mesh_get(geo.source[shape_a])
-        body_a_pos = wp.cw_mul(mesh.points[point_id], geo_scale_a)
-        if sigma_perturbation != 0.0:
-            body_a_pos = gaussian_perturbation(body_a_pos, sigma_perturbation, seed_perturbation, shape_a, point_id)
+        body_a_pos = mesh_vertex(
+            geo.source[shape_a], point_id, geo_scale_a, sigma_mesh_perturbation, seed_mesh_perturbation, shape_a
+        )
         p_a_world = wp.transform_point(X_ws_a, body_a_pos)
         # find closest point + contact normal on box B
         query_b = wp.transform_point(X_sw_b, p_a_world)
@@ -1503,12 +1493,11 @@ def handle_contact_pairs(
 
     elif geo_type_a == wp.sim.GEO_MESH and geo_type_b == wp.sim.GEO_MESH:
         # vertex-based contact
-        mesh = wp.mesh_get(geo.source[shape_a])
         mesh_b = geo.source[shape_b]
 
-        body_a_pos = wp.cw_mul(mesh.points[point_id], geo_scale_a)
-        if sigma_perturbation != 0.0:
-            body_a_pos = gaussian_perturbation(body_a_pos, sigma_perturbation, seed_perturbation, shape_a, point_id)
+        body_a_pos = mesh_vertex(
+            geo.source[shape_a], point_id, geo_scale_a, sigma_mesh_perturbation, seed_mesh_perturbation, shape_a
+        )
         p_a_world = wp.transform_point(X_ws_a, body_a_pos)
         query_b_local = wp.transform_point(X_sw_b, p_a_world)
 
@@ -1519,7 +1508,8 @@ def handle_contact_pairs(
         min_scale = min(min_scale_a, min_scale_b)
         max_dist = (rigid_contact_margin + thickness) / min_scale
 
-        res = wp.mesh_query_point_sign_normal(  # TODO: mesh b is currently not perturbed
+        # the surface of mesh B is not perturbed, only the vertices of mesh A
+        res = wp.mesh_query_point_sign_normal(
             mesh_b, wp.cw_div(query_b_local, geo_scale_b), max_dist, sign, face_index, face_u, face_v
         )
 
@@ -1536,10 +1526,9 @@ def handle_contact_pairs(
 
     elif geo_type_a == wp.sim.GEO_MESH and geo_type_b == wp.sim.GEO_PLANE:
         # vertex-based contact
-        mesh = wp.mesh_get(geo.source[shape_a])
-        body_a_pos = wp.cw_mul(mesh.points[point_id], geo_scale_a)
-        if sigma_perturbation != 0.0:
-            body_a_pos = gaussian_perturbation(body_a_pos, sigma_perturbation, seed_perturbation, shape_a, point_id)
+        body_a_pos = mesh_vertex(
+            geo.source[shape_a], point_id, geo_scale_a, sigma_mesh_perturbation, seed_mesh_perturbation, shape_a
+        )
         p_a_world = wp.transform_point(X_ws_a, body_a_pos)
         query_b = wp.transform_point(X_sw_b, p_a_world)
         p_b_body = closest_point_plane(geo_scale_b[0], geo_scale_b[1], query_b)
@@ -1752,7 +1741,7 @@ def collide(
                     model.rigid_contact_point_limit,
                     edge_sdf_iter,
                     model.sigma_mesh_perturbation,
-                    model.iteration_nr
+                    model.seed_mesh_perturbation,
                 ],
                 outputs=[
                     model.rigid_contact_count,

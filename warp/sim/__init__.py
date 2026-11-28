@@ -13,8 +13,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from warp.utils import warn
-
 from .articulation import eval_fk, eval_ik
 from .collide import collide
 from .import_mjcf import parse_mjcf
