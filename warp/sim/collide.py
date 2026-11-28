@@ -1180,9 +1180,8 @@ def accumulate_mesh_vertex_area(
     # outputs
     vertex_area: wp.array(dtype=float),
 ):
-    """Accumulate lumped vertex areas into `vertex_area`, which must start at zero. Each triangle of a scaled mesh adds
-    a third of its area to each of its vertices. :func:`collide` records this kernel on the tape, so gradients flow
-    from the contact weights to the mesh vertices."""
+    """Adds vertex areas to `vertex_area`, which is an array of the same size as the number of vertices in the mesh.
+    Each triangle of a scaled mesh adds a third of its area to each of its vertices."""
     tid = wp.tid()
     shape = face_shape[tid]
     face = face_index[tid]
@@ -1232,10 +1231,16 @@ def handle_contact_pairs(
     contact_tids: wp.array(dtype=int),
     contact_weight: wp.array(dtype=float),
 ):
-    """`contact_weight` selects the contact law in `eval_rigid_contacts`. A mesh vertex contact gets the lumped area
-    of its vertex times `inv_contact_area_ref` and uses the pressure-field law. All other contacts get -1 and use the
-    legacy law. These include every contact if `inv_contact_area_ref` is 0, and the mesh-vs-plane contacts of the K
-    deepest vertices (`mesh_plane_contact_points` > 0).
+    """
+    For every contact, this kernel also writes a value to `contact_weight`. That value tells `eval_rigid_contacts`
+    which contact law to use.
+
+    If the pressure-field law is off (`inv_contact_area_ref` is 0), every contact gets -1 and uses Warp's default
+    penalty law.
+
+    If it is on, a contact at a mesh vertex gets the area that the vertex covers on its mesh (a third of each triangle
+    around it), times `inv_contact_area_ref`. That contact then uses the pressure-field law. All other contacts still
+    get -1 and use the default law.
     """
     tid = wp.tid()
     shape_a = contact_broad_shape0[tid]
