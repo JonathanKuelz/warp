@@ -1180,8 +1180,9 @@ def accumulate_mesh_vertex_area(
     # outputs
     vertex_area: wp.array(dtype=float),
 ):
-    """Adds vertex areas to `vertex_area`, which is an array of the same size as the number of vertices in the mesh.
-    Each triangle of a scaled mesh adds a third of its area to each of its vertices."""
+    """Adds vertex areas to `vertex_area`, one flat array with an entry for every vertex of every mesh shape.
+    `shape_vertex_start` gives the offset of each shape's vertices in it. Each triangle of a scaled mesh adds a third of
+    its area to each of its vertices."""
     tid = wp.tid()
     shape = face_shape[tid]
     face = face_index[tid]
