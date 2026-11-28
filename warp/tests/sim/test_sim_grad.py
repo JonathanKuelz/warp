@@ -265,11 +265,99 @@ def test_sphere_pushing_on_rails(
     gradcheck(rollout, [action_too_close], device=device, eps=0.2, tol=tol, print_grad=print_grad)
 
 
+def build_double_pendulum(device, requires_grad):
+    builder = wp.sim.ModelBuilder()
+    parent = -1
+    for _ in range(2):
+        body = builder.add_body()
+        builder.add_shape_box(body, hx=0.5, hy=0.1, hz=0.1, has_ground_collision=False, has_shape_collision=False)
+        builder.add_joint_revolute(
+            parent,
+            body,
+            axis=(0.0, 0.0, 1.0),
+            parent_xform=wp.transform((0.5 if parent >= 0 else 0.0, 0.0, 0.0), wp.quat_identity()),
+            child_xform=wp.transform((-0.5, 0.0, 0.0), wp.quat_identity()),
+        )
+        parent = body
+    builder.joint_q = [0.3, -0.2]
+    model = builder.finalize(device=device, requires_grad=requires_grad)
+    model.ground = False
+    return model
+
+
+def featherstone_rollout(model, integrator, joint_q, num_steps):
+    states = [model.state() for _ in range(num_steps + 1)]
+    states[0].joint_q = joint_q
+    wp.sim.eval_fk(model, states[0].joint_q, states[0].joint_qd, None, states[0])
+    for i in range(num_steps):
+        integrator.simulate(model, states[i], states[i + 1], 1.0e-2)
+    return states[-1]
+
+
+@wp.kernel
+def sum_kernel(values: wp.array(dtype=float), total: wp.array(dtype=float)):
+    wp.atomic_add(total, 0, values[wp.tid()])
+
+
+def test_featherstone_gradient(test, device):
+    """The gradient of the final joint velocities with respect to the initial joint angles matches finite differences."""
+    model = build_double_pendulum(device, requires_grad=True)
+    integrator = wp.sim.FeatherstoneIntegrator(model)
+    num_steps = 5
+
+    def loss_fn(joint_q):
+        loss = wp.zeros(1, dtype=float, requires_grad=True, device=device)
+        final_qd = featherstone_rollout(model, integrator, joint_q, num_steps).joint_qd
+        wp.launch(sum_kernel, dim=final_qd.shape[0], inputs=[final_qd], outputs=[loss], device=device)
+        return loss
+
+    q0 = model.joint_q.numpy()
+    joint_q = wp.array(q0, dtype=float, requires_grad=True, device=device)
+    tape = wp.Tape()
+    with tape:
+        loss = loss_fn(joint_q)
+    tape.backward(loss)
+
+    eps = 1.0e-3
+    expected = np.zeros_like(q0)
+    for i in range(len(q0)):
+        dq = np.zeros_like(q0)
+        dq[i] = eps
+        loss_plus = loss_fn(wp.array(q0 + dq, dtype=float, device=device)).numpy()[0]
+        loss_minus = loss_fn(wp.array(q0 - dq, dtype=float, device=device)).numpy()[0]
+        expected[i] = (loss_plus - loss_minus) / (2.0 * eps)
+
+    assert_np_equal(joint_q.grad.numpy(), expected, tol=2.0e-2)
+
+
+def test_featherstone_mass_matrix_reuse_across_rollouts(test, device):
+    """A rollout on new states gives the same result, whatever the integrator simulated before."""
+    model = build_double_pendulum(device, requires_grad=False)
+    integrator = wp.sim.FeatherstoneIntegrator(model, update_mass_matrix_every=2)
+
+    # Three steps, so that the second rollout would start on a step that reuses the mass matrix if the
+    # update schedule depended on the number of steps simulated before.
+    first = featherstone_rollout(model, integrator, wp.clone(model.joint_q), num_steps=3).joint_q.numpy()
+    second = featherstone_rollout(model, integrator, wp.clone(model.joint_q), num_steps=3).joint_q.numpy()
+
+    test.assertTrue(np.all(np.isfinite(second)))
+    assert_np_equal(second, first)
+
+
 devices = get_test_devices(mode="basic")
 
 
 class TestSimGradients(unittest.TestCase):
     pass
+
+
+add_function_test(TestSimGradients, "test_featherstone_gradient", test_featherstone_gradient, devices=devices)
+add_function_test(
+    TestSimGradients,
+    "test_featherstone_mass_matrix_reuse_across_rollouts",
+    test_featherstone_mass_matrix_reuse_across_rollouts,
+    devices=devices,
+)
 
 
 for jt_type, jt_name in enumerate(["prismatic", "d6"]):
