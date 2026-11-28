@@ -13,12 +13,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""FeatherstoneIntegrator far from the world origin.
+"""Tests that the FeatherstoneIntegrator dynamics and gradients do not depend on where the scene is placed.
 
-In world-origin coordinates, spatial inertias grow with m |p|^2 and the mass matrix loses float32 precision; a floating
-base, whose velocity is a twist about the world origin, also makes it ill-conditioned. The integrator works in a frame
-at each articulation's root; these tests check that the dynamics and their gradients do not depend on where the scene
-is placed.
+In world coordinates, the spatial inertias grow with m |p|^2 and the float32 mass matrix loses precision far from the
+origin. The integrator therefore works in a frame at each articulation's root.
 """
 
 import unittest
@@ -29,9 +27,10 @@ import warp as wp
 import warp.sim
 from warp.tests.unittest_utils import *
 
-FAR = np.array([300.0, 0.0, 300.0])  # horizontal (the ground plane is y = 0); the unchanged integrator fails at 100 m
+# horizontal, because the ground plane is y = 0. Simulating in world coordinates already fails at 100 m.
+FAR = np.array([300.0, 0.0, 300.0])
 DT = 2.0e-3
-STEPS = 150  # lands at about step 80; later the bouncing amplifies roundoff chaotically
+STEPS = 150  # the box lands at about step 80, and later bouncing amplifies roundoff chaotically
 ROOT_START = np.array([0.0, 0.25, 0.0])
 ROOT_QD = np.array([0.5, -1.0, 1.0, 0.3, 0.0, -0.2])  # angular velocity, then velocity of the root body origin
 
@@ -48,15 +47,15 @@ def eval_loss(joint_q: wp.array(dtype=float), joint_qd: wp.array(dtype=float), l
 
 
 def twist_about_origin(root_qd: np.ndarray, p: np.ndarray) -> np.ndarray:
-    """(omega, velocity of the point p) -> (omega, velocity of the point at the world origin)."""
+    """Return the twist `root_qd`, given about the point `p`, about the world origin."""
     w, v = root_qd[:3], root_qd[3:]
     return np.concatenate([w, v - np.cross(w, p)])
 
 
 def build_model(device, offset=None, free_armature=0.0, root_parent_xform=None, ground=True):
-    """A free box with a ball-jointed child and a revolute grandchild, dropped onto the ground while spinning, next to
-    a fixed-base revolute pendulum. Everything is shifted by `offset`; with `root_parent_xform` the root's joint frame
-    is moved instead of its coordinates (same motion)."""
+    """Build a spinning free box with a ball-jointed child and a revolute grandchild, dropped onto the ground next to a
+    fixed-base revolute pendulum. Everything is shifted by `offset`. If `root_parent_xform` is given, it becomes the
+    parent frame of the root's free joint, and the joint coordinates change so that the motion stays the same."""
     offset = np.zeros(3) if offset is None else offset
     b = wp.sim.ModelBuilder()
     b.default_shape_ke = 1.0e4
@@ -112,7 +111,7 @@ def build_model(device, offset=None, free_armature=0.0, root_parent_xform=None, 
     b.joint_q[7:11] = [*wp.quat_from_axis_angle(wp.vec3(0.0, 1.0, 1.0), 0.3)]
     b.joint_q[11] = 0.2
     b.joint_q[12] = 0.5
-    # joint_qd of a free joint is a twist about the origin of its joint frame, expressed in that frame
+    # joint_qd of a free joint is a twist in its parent frame (joint_X_p), about that frame's origin
     twist_world = twist_about_origin(ROOT_QD, root_pos)
     w_world, v_world = twist_world[:3], twist_world[3:]
     X_inv = wp.transform_inverse(qd_frame)
@@ -130,7 +129,7 @@ def build_model(device, offset=None, free_armature=0.0, root_parent_xform=None, 
 
 
 def simulate(model, steps=STEPS, joint_act=None):
-    """Returns the states and the loss of the final state, recorded on a tape."""
+    """Simulate `model` on a tape and return the states, the loss of the final state, the tape and the control."""
     integrator = wp.sim.FeatherstoneIntegrator(model, update_mass_matrix_every=4)
     control = model.control()
     if joint_act is not None:
@@ -151,15 +150,17 @@ def simulate(model, steps=STEPS, joint_act=None):
 
 
 def invariant_coordinates(state, offset):
-    """Joint coordinates and velocities with the root position and twist expressed relative to `offset`."""
+    """Return float64 copies of `joint_q` and `joint_qd` with the root position relative to `offset` and the root twist
+    about `offset`."""
     q = state.joint_q.numpy().astype(np.float64)
     qd = state.joint_qd.numpy().astype(np.float64)
     q[0:3] -= offset
-    qd[3:6] += np.cross(qd[0:3], offset)  # twist about the world origin -> twist about the offset
+    qd[3:6] += np.cross(qd[0:3], offset)
     return q, qd
 
 
 def test_translation_invariance(test, device, free_armature=0.0):
+    """Shifting the scene by `FAR` must not change the motion or the gradients."""
     near_model = build_model(device, free_armature=free_armature)
     far_model = build_model(device, offset=FAR, free_armature=free_armature)
     near_states, near_loss, near_tape, near_control = simulate(near_model)
@@ -169,14 +170,15 @@ def test_translation_invariance(test, device, free_armature=0.0):
         q0, qd0 = invariant_coordinates(near_states[t], np.zeros(3))
         q1, qd1 = invariant_coordinates(far_states[t], FAR)
         test.assertTrue(np.isfinite(q1).all() and np.isfinite(qd1).all())
-        # float32 joint_q and joint_qd (a twist about the world origin) lose resolution in proportion to the offset;
-        # measured at FAR: 4e-4 and 7e-3
+        # float32 joint_q and joint_qd (a twist about the world origin) lose resolution in proportion to the offset.
+        # The errors measured at FAR are 4e-4 and 7e-3.
         assert_np_equal(q1, q0, tol=2e-3)
         assert_np_equal(qd1, qd0, tol=3e-2)
 
     near_tape.backward(near_loss)
     far_tape.backward(far_loss)
-    # joint_q: translation-invariant coordinates only. Measured relative errors: 5e-5 (actions), 3e-3 (joint_q).
+    # joint_q gradients are compared only for the child joints, whose coordinates do not depend on the offset.
+    # The measured relative errors are 5e-5 for the actions and 3e-3 for joint_q.
     for g0, g1 in (
         (near_control.joint_act.grad.numpy(), far_control.joint_act.grad.numpy()),
         (near_states[0].joint_q.grad.numpy()[7:], far_states[0].joint_q.grad.numpy()[7:]),
@@ -186,11 +188,12 @@ def test_translation_invariance(test, device, free_armature=0.0):
 
 
 def test_translation_invariance_free_armature(test, device):
+    """Shifting the scene must not change the motion or the gradients when the free joint has armature."""
     test_translation_invariance(test, device, free_armature=0.1)
 
 
 def test_root_parent_xform(test, device):
-    """Moving the root's joint frame instead of its coordinates does not change the motion."""
+    """Moving the parent frame of the root joint instead of its coordinates must not change the motion."""
     X = wp.transform(wp.vec3(0.3, 0.1, -0.2), wp.quat_from_axis_angle(wp.vec3(0.0, 1.0, 0.0), 0.5))
     plain, _, _, _ = simulate(build_model(device), steps=100)
     moved, _, _, _ = simulate(build_model(device, root_parent_xform=X), steps=100)
@@ -198,7 +201,8 @@ def test_root_parent_xform(test, device):
 
 
 def test_gradient_finite_differences(test, device):
-    """Tape gradient of the loss w.r.t. the initial child joint velocities and the joint actions, without contacts."""
+    """Without contacts, the tape gradients of the loss with respect to the initial child joint velocities and the
+    joint actions must match central finite differences."""
     steps, eps = 30, 1e-2
     model = build_model(device, ground=False)
     states, loss, tape, control = simulate(model, steps=steps)

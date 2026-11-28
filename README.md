@@ -1,6 +1,6 @@
 ## Changes in this fork
 
-The changes of this fork against NVIDIA/warp are listed in [FORK_CHANGELOG.md](FORK_CHANGELOG.md).
+[FORK_CHANGELOG.md](FORK_CHANGELOG.md) lists the changes of this fork against NVIDIA/warp.
 
 [![PyPI version](https://badge.fury.io/py/warp-lang.svg)](https://badge.fury.io/py/warp-lang)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)

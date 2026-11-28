@@ -818,9 +818,9 @@ def jcalc_motion_floating_base(
     # outputs
     joint_S_s: wp.array(dtype=wp.spatial_vector),
 ):
-    """Velocity across a floating-base joint in the articulation frame. In that frame the joint's velocity
-    coordinates are a world-aligned twist about the frame origin, so its motion subspace S is the identity. joint_qd
-    stores the twist in the joint's parent frame (joint_X_p), about that frame's origin."""
+    """Return the velocity across a floating-base joint as a world-aligned twist about `origin`, and write its motion
+    subspace to `joint_S_s`. In the articulation frame the joint's velocity coordinates are this twist, so S is the
+    identity. `joint_qd` holds the twist in the joint's parent frame (`joint_X_p`), about that frame's origin."""
     v_w = transform_twist(
         X_pj,
         wp.spatial_vector(
@@ -871,8 +871,9 @@ def compute_link_velocity(
     body_f_s: wp.array(dtype=wp.spatial_vector),
     body_a_s: wp.array(dtype=wp.spatial_vector),
 ):
-    """Spatial quantities in the articulation frame: world-aligned, centered at origin. body_v_o holds the body twists
-    in that frame, body_v_s the same twists about the world origin (as read by the contact kernels)."""
+    """Compute the spatial quantities of the bodies in the articulation frame, which is world-aligned and centered at
+    `origin`. `body_v_o` holds the body twists about `origin`, and `body_v_s` holds the same twists about the world
+    origin, which the contact kernels read."""
     for i in range(start, end):
         type = joint_type[i]
         child = joint_child[i]
@@ -1064,7 +1065,7 @@ def eval_rigid_tau(
         # total forces on body
         f_b_s = body_fb_s[child]
         f_t_s = body_ft_s[child]
-        # external wrench about the world origin -> about the articulation origin
+        # move the external wrench from the world origin to the articulation origin
         f_ext = body_f_ext[child]
         f_ext = wp.spatial_vector(
             wp.spatial_top(f_ext) - wp.cross(origin, wp.spatial_bottom(f_ext)), wp.spatial_bottom(f_ext)
@@ -1562,7 +1563,7 @@ def eval_articulation_origin(
     # outputs
     articulation_origin: wp.array(dtype=wp.vec3),
 ):
-    """Origin of the frame an articulation is simulated in: its root body."""
+    """Write the position of each articulation's root body to `articulation_origin`."""
     index = wp.tid()
     articulation_origin[index] = wp.transform_get_translation(body_q[joint_child[articulation_start[index]]])
 
@@ -1579,7 +1580,9 @@ def unshift_root_qdd(
     # outputs
     joint_qdd: wp.array(dtype=float),
 ):
-    """Accelerations in the articulation frame (see jcalc_motion_floating_base) -> joint coordinates."""
+    """Convert the accelerations `joint_qdd_o` from the articulation frame to joint coordinates in `joint_qdd`. Only a
+    floating base differs. Its acceleration moves from the articulation origin to the origin of the joint's parent
+    frame (`joint_X_p`) and is expressed in that frame."""
     index = wp.tid()
     j = articulation_start[index]
     dof_start = joint_qd_start[j]
@@ -1960,8 +1963,8 @@ class FeatherstoneIntegrator(Integrator):
                 # print("body_X_sc:")
                 # print(state_in.body_q.numpy())
 
-                # the articulation frame moves with the mass matrix, which may be reused over several steps; it is
-                # detached since the dynamics do not depend on it
+                # update the articulation origin only with the mass matrix, which may be reused over several steps.
+                # The tape does not record it because the dynamics do not depend on it.
                 if update_mass_matrix:
                     wp.launch(
                         eval_articulation_origin,
