@@ -726,8 +726,9 @@ def test_mesh_ground_collision_index(test, device):
     assert_np_equal(model.rigid_contact_normal.numpy()[:3], np.tile([0.0, 1.0, 0.0], (3, 1)))
 
 
-def make_cube_on_ground(device, contact_smoothing, contact_area_ref, mesh_plane_contact_points=0):
-    """Return the contact weights of a unit cube mesh 5 cm deep in the ground, with all 8 vertices inside the margin."""
+def build_cube_on_ground(device, contact_smoothing, contact_area_ref, mesh_plane_contact_points=0):
+    """Build a unit cube mesh with its center at y = 0.45, so 5 cm deep in the ground, with all 8 vertices inside the
+    contact margin."""
     vertices = np.array([[x, y, z] for x in (-0.5, 0.5) for y in (-0.5, 0.5) for z in (-0.5, 0.5)])
     quads = [(0, 1, 3, 2), (4, 5, 7, 6), (0, 1, 5, 4), (2, 3, 7, 6), (0, 2, 6, 4), (1, 3, 7, 5)]
     indices = [i for a, b, c, d in quads for i in (a, b, c, a, c, d)]
@@ -739,7 +740,12 @@ def make_cube_on_ground(device, contact_smoothing, contact_area_ref, mesh_plane_
     builder.contact_smoothing = contact_smoothing
     builder.contact_area_ref = contact_area_ref
     builder.mesh_plane_contact_points = mesh_plane_contact_points
-    model = builder.finalize(device=device)
+    return builder.finalize(device=device)
+
+
+def cube_contact_weights(device, **kwargs):
+    """Return the contact weights of the cube from `build_cube_on_ground`."""
+    model = build_cube_on_ground(device, **kwargs)
     wp.sim.collide(model, model.state())
     count = model.rigid_contact_count.numpy()[0]
     return model.rigid_contact_weight.numpy()[:count]
@@ -747,19 +753,35 @@ def make_cube_on_ground(device, contact_smoothing, contact_area_ref, mesh_plane_
 
 def test_pressure_contact_weights(test, device):
     """With the pressure-field law, each vertex contact is weighted by the area it covers / contact_area_ref."""
-    weights = make_cube_on_ground(device, contact_smoothing=0.01, contact_area_ref=0.5)
+    weights = cube_contact_weights(device, contact_smoothing=0.01, contact_area_ref=0.5)
     test.assertEqual(len(weights), 8)
     test.assertTrue(np.all(weights > 0.0))
     # the vertex areas of a closed mesh add up to its surface area, 6 for the unit cube
     test.assertAlmostEqual(float(weights.sum()), 6.0 / 0.5, places=4)
 
     # the legacy law (-1) is used when the pressure law is off, and for the K deepest vertex contacts
-    assert_np_equal(make_cube_on_ground(device, contact_smoothing=0.0, contact_area_ref=0.5), np.full(8, -1.0))
-    assert_np_equal(make_cube_on_ground(device, contact_smoothing=0.01, contact_area_ref=0.0), np.full(8, -1.0))
+    assert_np_equal(cube_contact_weights(device, contact_smoothing=0.0, contact_area_ref=0.5), np.full(8, -1.0))
+    assert_np_equal(cube_contact_weights(device, contact_smoothing=0.01, contact_area_ref=0.0), np.full(8, -1.0))
     assert_np_equal(
-        make_cube_on_ground(device, contact_smoothing=0.01, contact_area_ref=0.5, mesh_plane_contact_points=4),
+        cube_contact_weights(device, contact_smoothing=0.01, contact_area_ref=0.5, mesh_plane_contact_points=4),
         np.full(4, -1.0),
     )
+
+
+def test_pressure_contact_rolling_without_slip(test, device):
+    """A cube that rolls along the ground without slipping gets no friction from the pressure-field law, because the
+    slip velocity is taken on the ground surface and not at the penetrating vertices."""
+    model = build_cube_on_ground(device, contact_smoothing=0.01, contact_area_ref=0.5)
+    state = model.state()
+    # spin about z, with the center moving so that no point of the ground plane y = 0 moves along x
+    omega, center_height = 2.0, 0.45
+    state.body_qd.assign([wp.spatial_vector(0.0, 0.0, omega, -omega * center_height, 0.0, 0.0)])
+    wp.sim.collide(model, state)
+    state.body_f.zero_()
+    wp.sim.integrator_euler.eval_body_contact_forces(model, state, None)
+    force = state.body_f.numpy()[0][3:]
+    test.assertGreater(force[1], 0.0)
+    test.assertLess(abs(force[0]), 1.0e-4 * force[1])
 
 
 @wp.kernel
@@ -796,6 +818,12 @@ add_function_test(TestCollision, "test_particle_collision", test_particle_collis
 add_function_test(TestCollision, "test_mesh_ground_collision_index", test_mesh_ground_collision_index, devices=devices)
 add_function_test(TestCollision, "test_pressure_contact_weights", test_pressure_contact_weights, devices=devices)
 add_function_test(TestCollision, "test_pressure_contact_force", test_pressure_contact_force, devices=devices)
+add_function_test(
+    TestCollision,
+    "test_pressure_contact_rolling_without_slip",
+    test_pressure_contact_rolling_without_slip,
+    devices=devices,
+)
 
 if __name__ == "__main__":
     wp.clear_kernel_cache()
