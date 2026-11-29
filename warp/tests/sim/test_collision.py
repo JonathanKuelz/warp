@@ -726,21 +726,24 @@ def test_mesh_ground_collision_index(test, device):
     assert_np_equal(model.rigid_contact_normal.numpy()[:3], np.tile([0.0, 1.0, 0.0], (3, 1)))
 
 
-def build_cube_on_ground(device, contact_smoothing, contact_area_ref, mesh_plane_contact_points=0):
+def build_cube_on_ground(
+    device, contact_smoothing, contact_area_ref, mesh_plane_contact_points=0, rotation=None, requires_grad=False
+):
     """Return a model of a unit cube mesh with its center at y = 0.45, so its bottom face is 5 cm below the ground
-    plane y = 0. All 8 vertices are inside the contact margin."""
+    plane y = 0 if `rotation` is None. All 8 vertices are inside the contact margin."""
     vertices = np.array([[x, y, z] for x in (-0.5, 0.5) for y in (-0.5, 0.5) for z in (-0.5, 0.5)])
     quads = [(0, 1, 3, 2), (4, 5, 7, 6), (0, 1, 5, 4), (2, 3, 7, 6), (0, 2, 6, 4), (1, 3, 7, 5)]
     indices = [i for a, b, c, d in quads for i in (a, b, c, a, c, d)]
     builder = wp.sim.ModelBuilder()
     # nonzero mass, since bodies without mass get no contacts
-    body = builder.add_body(origin=wp.transform((0.0, 0.45, 0.0), wp.quat_identity()), m=1.0)
+    rotation = wp.quat_identity() if rotation is None else rotation
+    body = builder.add_body(origin=wp.transform((0.0, 0.45, 0.0), rotation), m=1.0)
     builder.add_shape_mesh(body=body, mesh=wp.sim.Mesh(vertices=vertices, indices=indices))
     builder.rigid_contact_margin = 2.0
     builder.contact_smoothing = contact_smoothing
     builder.contact_area_ref = contact_area_ref
     builder.mesh_plane_contact_points = mesh_plane_contact_points
-    return builder.finalize(device=device)
+    return builder.finalize(device=device, requires_grad=requires_grad)
 
 
 def cube_contact_weights(device, **kwargs):
@@ -804,6 +807,49 @@ def test_pressure_contact_force(test, device):
     test.assertLess(abs(fy[2]), 1.0e-4 * ke * eps)
 
 
+def tilted_cube_contact_gradients(device, detach_contact_geometry):
+    """Return the contact force on a moving cube that is tilted about z and stands on one edge, the model, and the
+    gradients of a weighted sum of that force with the default law."""
+    model = build_cube_on_ground(
+        device, 0.0, 0.0, rotation=wp.quat_from_axis_angle(wp.vec3(0.0, 0.0, 1.0), 0.1), requires_grad=True
+    )
+    state = model.state()
+    state.body_qd.assign([wp.spatial_vector(0.3, 0.0, 0.5, 0.2, -0.1, 0.4)])
+    wp.sim.collide(model, state)
+    tape = wp.Tape()
+    with tape:
+        wp.sim.integrator_euler.eval_body_contact_forces(
+            model, state, None, detach_contact_geometry=detach_contact_geometry
+        )
+    weights = wp.array([wp.spatial_vector(1.0, 2.0, 3.0, 4.0, 5.0, 6.0)], dtype=wp.spatial_vector, device=device)
+    tape.backward(grads={state.body_f: weights})
+    return state.body_f.numpy()[0], model, state
+
+
+def test_detach_contact_geometry(test, device):
+    """With detach_contact_geometry, the contact force stays the same. The normal and the depth get no gradient, and
+    the contact point keeps only the gradient of the lever arm along the normal."""
+    f_default, model_default, _ = tilted_cube_contact_gradients(device, False)
+    f_detached, model, state = tilted_cube_contact_gradients(device, True)
+    test.assertGreater(np.abs(f_default).max(), 0.0)
+    assert_np_equal(f_detached, f_default, tol=1.0e-5 * np.abs(f_default).max())
+
+    count = model.rigid_contact_count.numpy()[0]
+    assert_np_equal(model.rigid_contact_normal.grad.numpy()[:count], np.zeros((count, 3)))
+    assert_np_equal(model.rigid_contact_point1.grad.numpy()[:count], np.zeros((count, 3)))
+    test.assertGreater(np.abs(state.body_q.grad.numpy()).max(), 0.0)
+
+    # the normal in the frame of the cube
+    rotation = wp.quat_from_axis_angle(wp.vec3(0.0, 0.0, 1.0), 0.1)
+    n_body = np.array(wp.quat_rotate_inv(rotation, wp.vec3(0.0, 1.0, 0.0)))
+    grad_detached = model.rigid_contact_point0.grad.numpy()[:count]
+    grad_default = model_default.rigid_contact_point0.grad.numpy()[:count]
+    test.assertGreater(np.abs(grad_detached).max(), 0.0)
+    assert_np_equal(np.cross(grad_detached, n_body), np.zeros((count, 3)), tol=1.0e-5 * np.abs(grad_detached).max())
+    # the default law also has gradients that are not along the normal, so the check above is not trivial
+    test.assertGreater(np.abs(np.cross(grad_default, n_body)).max(), 1.0e-3 * np.abs(grad_default).max())
+
+
 devices = get_test_devices(mode="basic")
 
 
@@ -817,6 +863,7 @@ add_function_test(TestCollision, "test_particle_collision", test_particle_collis
 add_function_test(TestCollision, "test_mesh_ground_collision_index", test_mesh_ground_collision_index, devices=devices)
 add_function_test(TestCollision, "test_pressure_contact_weights", test_pressure_contact_weights, devices=devices)
 add_function_test(TestCollision, "test_pressure_contact_force", test_pressure_contact_force, devices=devices)
+add_function_test(TestCollision, "test_detach_contact_geometry", test_detach_contact_geometry, devices=devices)
 add_function_test(
     TestCollision,
     "test_pressure_contact_rolling_without_slip",
