@@ -13,6 +13,10 @@
   differentiable w.r.t. the signed distance (up to `rigid_contact_margin`) AND does (approximately) not depend on how
   fine a mesh is. Friction is evaluated on the contact surface, so a rolling body doesn't feel an artificial rolling
   resistance.
+- `SemiImplicitIntegrator(detach_contact_geometry=True)` changes the gradients of the default contact law, but not its
+  forces. The penetration depth and the contact normal get no gradient. A contact point only gets the gradient of where
+  the force acts, and only along the contact normal. This keeps an optimizer from moving mesh vertices into the ground,
+  which would only make the penalty force larger.
 - `ModelBuilder` stores/keeps `shape_density` (one entry per shape) and `body_armature` (one entry per body), also
   when builders are combined with `add_builder`. Originally, they were used to compute mass and inertia and then thrown
   away.
