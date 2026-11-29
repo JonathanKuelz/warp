@@ -1067,7 +1067,8 @@ def eval_rigid_contacts(
 
     If `detach_contact_geometry` is true, the default law passes no gradient to the contact normal, and a contact point
     gets only the gradient of where the force acts, projected onto the normal. The forces do not change. Without this,
-    the gradient of a penalty force moves mesh vertices deeper into the other shape, which only makes the force larger."""
+    the gradient pulls the contact vertices into their mesh to reduce the penetration, which only lets the body sink
+    deeper."""
     tid = wp.tid()
 
     count = contact_count[0]
