@@ -32,6 +32,9 @@
 
 ## Bugfixes
 
+- The backward pass of the Euler contact kernel no longer adds the contact forces to `body_f` a second time (with the
+  pressure-field law, it added them twice more). Only the values in `body_f` were wrong, the gradients were not.
+
 - `Model.gravity` and `Model.up_vector` are `np.float32` arrays. (the dtype argument was just wrong before)
 - Featherstone: `update_mass_matrix_every` counts steps along "the chain of states", no longer calls to `simulate`. The
   previous implementation didn't work for a new rollout on new states, even with the same model.
