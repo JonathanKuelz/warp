@@ -14,7 +14,7 @@
   fine a mesh is. Friction is evaluated on the contact surface, so a rolling body doesn't feel an artificial rolling
   resistance.
 - `SemiImplicitIntegrator(detach_contact_geometry=True)` changes the gradients of the default contact law, but not its
-  forces: If active, there are no gradients for the penetration depth and the contact normal. A contact point the only
+  forces: If active, there are no gradients for the penetration depth and the contact normal. A contact point only
   gets the gradient of where the force acts, and only along the contact normal. The intuition behind: A gradient along
   the penetration depth is an artifact from the penalty model used here. Gradients orthogonal to the normal only change
   mesh parameterization, but not the shape itself.
@@ -33,8 +33,6 @@
 
 ## Bugfixes
 
-- The backward pass of the Euler contact kernel no longer adds the contact forces to `body_f` again (once more with the
-  default contact law, twice more with the pressure-field law). The gradients were correct.
 - `Model.gravity` and `Model.up_vector` are `np.float32` arrays. (the dtype argument was just wrong before)
 - Featherstone: `update_mass_matrix_every` counts steps along "the chain of states", no longer calls to `simulate`. The
   previous implementation didn't work for a new rollout on new states, even with the same model.

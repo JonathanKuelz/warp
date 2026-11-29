@@ -1058,9 +1058,9 @@ def eval_rigid_contacts(
     >= 0 use the pressure-field law of `eval_pressure_contact`. All other contacts use the default law.
 
     If `detach_contact_geometry` is true, the default law passes no gradient to the contact normal, and a contact point
-    gets only the gradient of where the force acts, projected onto the normal. The forces do not change. Without this,
-    the gradient pulls the contact vertices into their mesh to reduce the penetration, which only lets the body sink
-    deeper."""
+    gets only the gradient of where the force acts, projected onto the normal. The forces do not change. This is a
+    heuristic. The gradient through the penetration depth comes from the stiffness of the penalty model, and a rigid
+    contact would not have it. Moving a vertex across the normal changes only the mesh parametrization, not the shape."""
     tid = wp.tid()
 
     count = contact_count[0]
