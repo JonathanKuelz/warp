@@ -1065,11 +1065,9 @@ def eval_rigid_contacts(
     """Accumulate penalty contact forces into `body_f`. If `contact_smoothing` > 0, contacts with `contact_weight`
     >= 0 use the pressure-field law of `eval_pressure_contact`. All other contacts use the default law.
 
-    `detach_contact_geometry` changes only the gradients of the default law. The contact normal gets no gradient, and
-    the contact points get none through the penetration depth or the contact velocity. A contact point keeps only the
-    gradient of the lever arm along the normal. A penalty force grows with the depth, so its gradient would push mesh
-    vertices into the other shape, which does not reduce the contact. Moving a vertex along the normal does change
-    where the force acts."""
+    If `detach_contact_geometry` is true, the default law passes no gradient to the contact normal, and a contact point
+    gets only the gradient of where the force acts, projected onto the normal. The forces do not change. Without this,
+    the gradient of a penalty force moves mesh vertices deeper into the other shape, which only makes the force larger."""
     tid = wp.tid()
 
     count = contact_count[0]
@@ -2215,8 +2213,9 @@ class SemiImplicitIntegrator(Integrator):
         Args:
             angular_damping (float, optional): Angular damping factor. Defaults to 0.05.
             friction_smoothing (float, optional): The delta value for the Huber norm (see :func:`warp.math.norm_huber`) used for the friction velocity normalization. Defaults to 1.0.
-            detach_contact_geometry (bool, optional): Change the gradients of the default contact law as described
-                in :func:`eval_rigid_contacts`. The forces stay the same. Defaults to False.
+            detach_contact_geometry (bool, optional): If true, the default contact law passes no gradient to the
+                contact normal, and a contact point gets only the gradient of where the force acts, projected onto the
+                normal. The forces do not change. Defaults to False.
         """
         self.angular_damping = angular_damping
         self.friction_smoothing = friction_smoothing

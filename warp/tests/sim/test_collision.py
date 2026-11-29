@@ -808,8 +808,8 @@ def test_pressure_contact_force(test, device):
 
 
 def tilted_cube_contact_gradients(device, detach_contact_geometry):
-    """Return the contact force on a moving cube that is tilted about z and stands on one edge, the model, and the
-    gradients of a weighted sum of that force with the default law."""
+    """Backpropagate a weighted sum of the default-law contact force on a moving cube that is tilted about z and
+    stands on one edge. Return the force, and the model and state that hold the gradients."""
     model = build_cube_on_ground(
         device, 0.0, 0.0, rotation=wp.quat_from_axis_angle(wp.vec3(0.0, 0.0, 1.0), 0.1), requires_grad=True
     )
@@ -827,8 +827,8 @@ def tilted_cube_contact_gradients(device, detach_contact_geometry):
 
 
 def test_detach_contact_geometry(test, device):
-    """With detach_contact_geometry, the contact force stays the same. The normal and the depth get no gradient, and
-    the contact point keeps only the gradient of the lever arm along the normal."""
+    """detach_contact_geometry must keep the force, pass no gradient to the normal or the ground point, and pass to the
+    cube's contact point only a gradient along the normal."""
     f_default, model_default, _ = tilted_cube_contact_gradients(device, False)
     f_detached, model, state = tilted_cube_contact_gradients(device, True)
     test.assertGreater(np.abs(f_default).max(), 0.0)
