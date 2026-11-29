@@ -2035,6 +2035,7 @@ class FeatherstoneIntegrator(Integrator):
                             self.friction_smoothing,
                             model.rigid_contact_weight,
                             model.contact_smoothing,
+                            False,
                         ],
                         outputs=[body_f],
                         device=model.device,

@@ -929,10 +929,29 @@ def pressure_contact_force(
 
 
 @wp.func
-def apply_contact_force(
-    body_f: wp.array(dtype=wp.spatial_vector),
-    body_a: int,
-    body_b: int,
+def detach_vec(x: wp.vec3):
+    """Return `x` and pass no gradient to it."""
+    return x
+
+
+@wp.func_grad(detach_vec)
+def adj_detach_vec(x: wp.vec3, adj_ret: wp.vec3):
+    pass
+
+
+@wp.func
+def project_grad_onto_normal(x: wp.vec3, n: wp.vec3):
+    """Return `x` and pass to it only the part of the gradient along the unit vector `n`."""
+    return x
+
+
+@wp.func_grad(project_grad_onto_normal)
+def adj_project_grad_onto_normal(x: wp.vec3, n: wp.vec3, adj_ret: wp.vec3):
+    wp.adjoint[x] += wp.dot(adj_ret, n) * n
+
+
+@wp.func
+def contact_wrenches(
     bx_a: wp.vec3,
     bx_b: wp.vec3,
     r_a: wp.vec3,
@@ -940,18 +959,14 @@ def apply_contact_force(
     f_total: wp.vec3,
     force_in_world_frame: bool,
 ):
-    """Add the contact force `f_total`, signed as in `eval_rigid_contacts`, to `body_f` of both bodies."""
-    if body_a >= 0:
-        if force_in_world_frame:
-            wp.atomic_add(body_f, body_a, wp.spatial_vector(wp.cross(bx_a, f_total), f_total))
-        else:
-            wp.atomic_sub(body_f, body_a, wp.spatial_vector(wp.cross(r_a, f_total), f_total))
+    """Return the wrenches of the contact force `f_total`, signed as in `eval_rigid_contacts`, on body a and body b.
 
-    if body_b >= 0:
-        if force_in_world_frame:
-            wp.atomic_sub(body_f, body_b, wp.spatial_vector(wp.cross(bx_b, f_total), f_total))
-        else:
-            wp.atomic_add(body_f, body_b, wp.spatial_vector(wp.cross(r_b, f_total), f_total))
+    Add them to `body_f` in the kernel. The backward pass replays a `wp.func`, so an atomic add in here would add them
+    again.
+    """
+    if force_in_world_frame:
+        return wp.spatial_vector(wp.cross(bx_a, f_total), f_total), -wp.spatial_vector(wp.cross(bx_b, f_total), f_total)
+    return -wp.spatial_vector(wp.cross(r_a, f_total), f_total), wp.spatial_vector(wp.cross(r_b, f_total), f_total)
 
 
 @wp.func
@@ -974,10 +989,9 @@ def eval_pressure_contact(
     eps: float,
     friction_smoothing: float,
     force_in_world_frame: bool,
-    # outputs
-    body_f: wp.array(dtype=wp.spatial_vector),
 ):
-    """Add the pressure-field contact force of one mesh vertex (see `pressure_contact_force`) to `body_f`.
+    """Return the wrenches on body a and body b of the pressure-field contact force of one mesh vertex (see
+    `pressure_contact_force`).
 
     `point_a` (the mesh vertex) and `point_b` are the contact points in the frames of their bodies, or in world frame
     for a body index < 0. The slip velocity and the moment arm are taken at the vertex projected along `n` onto the
@@ -1015,7 +1029,7 @@ def eval_pressure_contact(
     v = bv_a - bv_b
     vn = wp.dot(n, v)
     f_total = pressure_contact_force(d, vn, v - n * vn, n, weight, ke, kd, kf, mu, eps, friction_smoothing)
-    apply_contact_force(body_f, body_a, body_b, bx_a, bx_b, r_a, r_b, f_total, force_in_world_frame)
+    return contact_wrenches(bx_a, bx_b, r_a, r_b, f_total, force_in_world_frame)
 
 
 @wp.kernel
@@ -1036,11 +1050,17 @@ def eval_rigid_contacts(
     friction_smoothing: float,
     contact_weight: wp.array(dtype=float),
     contact_smoothing: float,
+    detach_contact_geometry: bool,
     # outputs
     body_f: wp.array(dtype=wp.spatial_vector),
 ):
     """Accumulate penalty contact forces into `body_f`. If `contact_smoothing` > 0, contacts with `contact_weight`
-    >= 0 use the pressure-field law of `eval_pressure_contact`. All other contacts use the default law."""
+    >= 0 use the pressure-field law of `eval_pressure_contact`. All other contacts use the default law.
+
+    If `detach_contact_geometry` is true, the default law passes no gradient to the contact normal, and a contact point
+    gets only the gradient of where the force acts, projected onto the normal. The forces do not change. This is a
+    heuristic. The gradient through the penetration depth comes from the stiffness of the penalty model, and a rigid
+    contact would not have it. Moving a vertex across the normal changes only the mesh parametrization, not the shape."""
     tid = wp.tid()
 
     count = contact_count[0]
@@ -1088,7 +1108,7 @@ def eval_rigid_contacts(
         mu /= float(mat_nonzero)
 
     if contact_smoothing > 0.0 and contact_weight[tid] >= 0.0:
-        eval_pressure_contact(
+        w_a, w_b = eval_pressure_contact(
             body_q,
             body_qd,
             body_com,
@@ -1107,27 +1127,56 @@ def eval_rigid_contacts(
             contact_smoothing,
             friction_smoothing,
             force_in_world_frame,
-            body_f,
         )
+        if body_a >= 0:
+            wp.atomic_add(body_f, body_a, w_a)
+        if body_b >= 0:
+            wp.atomic_add(body_f, body_b, w_b)
         return
 
     # contact normal in world space
     n = contact_normal[tid]
     bx_a = contact_point0[tid]
     bx_b = contact_point1[tid]
+    if detach_contact_geometry:
+        n = detach_vec(n)
+        bx_a = detach_vec(bx_a)
+        bx_b = detach_vec(bx_b)
+    # lx_a and lx_b are the points where the force acts. They differ from bx_a and bx_b only in their gradients.
+    lx_a = bx_a
+    lx_b = bx_b
     r_a = wp.vec3(0.0)
     r_b = wp.vec3(0.0)
     if body_a >= 0:
         X_wb_a = body_q[body_a]
         X_com_a = body_com[body_a]
         bx_a = wp.transform_point(X_wb_a, bx_a) - thickness_a * n
-        r_a = bx_a - wp.transform_point(X_wb_a, X_com_a)
+        lx_a = bx_a
+        if detach_contact_geometry:
+            p_a = project_grad_onto_normal(
+                contact_point0[tid], wp.quat_rotate_inv(wp.transform_get_rotation(X_wb_a), n)
+            )
+            lx_a = wp.transform_point(X_wb_a, p_a) - thickness_a * n
+        r_a = lx_a - wp.transform_point(X_wb_a, X_com_a)
 
     if body_b >= 0:
         X_wb_b = body_q[body_b]
         X_com_b = body_com[body_b]
         bx_b = wp.transform_point(X_wb_b, bx_b) + thickness_b * n
-        r_b = bx_b - wp.transform_point(X_wb_b, X_com_b)
+        lx_b = bx_b
+        if detach_contact_geometry:
+            p_b = project_grad_onto_normal(
+                contact_point1[tid], wp.quat_rotate_inv(wp.transform_get_rotation(X_wb_b), n)
+            )
+            lx_b = wp.transform_point(X_wb_b, p_b) + thickness_b * n
+        r_b = lx_b - wp.transform_point(X_wb_b, X_com_b)
+
+    # lever arms for the contact velocity
+    rv_a = r_a
+    rv_b = r_b
+    if detach_contact_geometry:
+        rv_a = detach_vec(r_a)
+        rv_b = detach_vec(r_b)
 
     d = wp.dot(n, bx_a - bx_b)
 
@@ -1144,7 +1193,7 @@ def eval_rigid_contacts(
         if force_in_world_frame:
             bv_a = body_v_a + wp.cross(body_w_a, bx_a)
         else:
-            bv_a = body_v_a + wp.cross(body_w_a, r_a)
+            bv_a = body_v_a + wp.cross(body_w_a, rv_a)
 
     if body_b >= 0:
         body_v_s_b = body_qd[body_b]
@@ -1153,7 +1202,7 @@ def eval_rigid_contacts(
         if force_in_world_frame:
             bv_b = body_v_b + wp.cross(body_w_b, bx_b)
         else:
-            bv_b = body_v_b + wp.cross(body_w_b, r_b)
+            bv_b = body_v_b + wp.cross(body_w_b, rv_b)
 
     # relative velocity
     v = bv_a - bv_b
@@ -1195,7 +1244,11 @@ def eval_rigid_contacts(
     # f_total = n * (fn + fd)
     # f_total = n * fn
 
-    apply_contact_force(body_f, body_a, body_b, bx_a, bx_b, r_a, r_b, f_total, force_in_world_frame)
+    w_a, w_b = contact_wrenches(lx_a, lx_b, r_a, r_b, f_total, force_in_world_frame)
+    if body_a >= 0:
+        wp.atomic_add(body_f, body_a, w_a)
+    if body_b >= 0:
+        wp.atomic_add(body_f, body_b, w_b)
 
 
 @wp.func
@@ -1948,7 +2001,13 @@ def eval_tetrahedral_forces(model: Model, state: State, control: Control, partic
         )
 
 
-def eval_body_contact_forces(model: Model, state: State, particle_f: wp.array, friction_smoothing: float = 1.0):
+def eval_body_contact_forces(
+    model: Model,
+    state: State,
+    particle_f: wp.array,
+    friction_smoothing: float = 1.0,
+    detach_contact_geometry: bool = False,
+):
     if model.rigid_contact_max and (
         (model.ground and model.shape_ground_contact_pair_count) or model.shape_contact_pair_count
     ):
@@ -1972,6 +2031,7 @@ def eval_body_contact_forces(model: Model, state: State, particle_f: wp.array, f
                 friction_smoothing,
                 model.rigid_contact_weight,
                 model.contact_smoothing,
+                detach_contact_geometry,
             ],
             outputs=[state.body_f],
             device=model.device,
@@ -2078,6 +2138,7 @@ def compute_forces(
     body_f: wp.array,
     dt: float,
     friction_smoothing: float = 1.0,
+    detach_contact_geometry: bool = False,
 ):
     # damped springs
     eval_spring_forces(model, state, particle_f)
@@ -2104,7 +2165,13 @@ def compute_forces(
     eval_particle_ground_contact_forces(model, state, particle_f)
 
     # body contacts
-    eval_body_contact_forces(model, state, particle_f, friction_smoothing=friction_smoothing)
+    eval_body_contact_forces(
+        model,
+        state,
+        particle_f,
+        friction_smoothing=friction_smoothing,
+        detach_contact_geometry=detach_contact_geometry,
+    )
 
     # particle shape contact
     eval_particle_body_contact_forces(model, state, particle_f, body_f, body_f_in_world_frame=False)
@@ -2139,14 +2206,20 @@ class SemiImplicitIntegrator(Integrator):
 
     """
 
-    def __init__(self, angular_damping: float = 0.05, friction_smoothing: float = 1.0):
+    def __init__(
+        self, angular_damping: float = 0.05, friction_smoothing: float = 1.0, detach_contact_geometry: bool = False
+    ):
         """
         Args:
             angular_damping (float, optional): Angular damping factor. Defaults to 0.05.
             friction_smoothing (float, optional): The delta value for the Huber norm (see :func:`warp.math.norm_huber`) used for the friction velocity normalization. Defaults to 1.0.
+            detach_contact_geometry (bool, optional): If true, the default contact law passes no gradient to the
+                contact normal, and a contact point gets only the gradient of where the force acts, projected onto the
+                normal. The forces do not change. Defaults to False.
         """
         self.angular_damping = angular_damping
         self.friction_smoothing = friction_smoothing
+        self.detach_contact_geometry = detach_contact_geometry
 
     def simulate(self, model: Model, state_in: State, state_out: State, dt: float, control: Control = None):
         with wp.ScopedTimer("simulate", False):
@@ -2162,7 +2235,16 @@ class SemiImplicitIntegrator(Integrator):
             if control is None:
                 control = model.control(clone_variables=False)
 
-            compute_forces(model, state_in, control, particle_f, body_f, dt, friction_smoothing=self.friction_smoothing)
+            compute_forces(
+                model,
+                state_in,
+                control,
+                particle_f,
+                body_f,
+                dt,
+                friction_smoothing=self.friction_smoothing,
+                detach_contact_geometry=self.detach_contact_geometry,
+            )
 
             self.integrate_bodies(model, state_in, state_out, dt, self.angular_damping)
 
