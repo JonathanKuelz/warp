@@ -850,6 +850,22 @@ def test_detach_contact_geometry(test, device):
     test.assertGreater(np.abs(np.cross(grad_default, n_body)).max(), 1.0e-3 * np.abs(grad_default).max())
 
 
+def test_contact_backward_keeps_body_f(test, device):
+    """The backward pass of the contact kernel must not add the contact forces to `body_f` again, with either law."""
+    rotation = wp.quat_from_axis_angle(wp.vec3(0.0, 0.0, 1.0), 0.1)
+    for contact_smoothing, contact_area_ref in ((0.0, 0.0), (0.01, 0.5)):
+        model = build_cube_on_ground(device, contact_smoothing, contact_area_ref, rotation=rotation, requires_grad=True)
+        state = model.state()
+        wp.sim.collide(model, state)
+        tape = wp.Tape()
+        with tape:
+            wp.sim.integrator_euler.eval_body_contact_forces(model, state, None)
+        forward = state.body_f.numpy().copy()
+        test.assertGreater(np.abs(forward).max(), 0.0)
+        tape.backward(grads={state.body_f: wp.ones(1, dtype=wp.spatial_vector, device=device)})
+        assert_np_equal(state.body_f.numpy(), forward)
+
+
 devices = get_test_devices(mode="basic")
 
 
@@ -863,6 +879,9 @@ add_function_test(TestCollision, "test_particle_collision", test_particle_collis
 add_function_test(TestCollision, "test_mesh_ground_collision_index", test_mesh_ground_collision_index, devices=devices)
 add_function_test(TestCollision, "test_pressure_contact_weights", test_pressure_contact_weights, devices=devices)
 add_function_test(TestCollision, "test_pressure_contact_force", test_pressure_contact_force, devices=devices)
+add_function_test(
+    TestCollision, "test_contact_backward_keeps_body_f", test_contact_backward_keeps_body_f, devices=devices
+)
 add_function_test(TestCollision, "test_detach_contact_geometry", test_detach_contact_geometry, devices=devices)
 add_function_test(
     TestCollision,

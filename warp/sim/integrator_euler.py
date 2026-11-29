@@ -951,10 +951,7 @@ def adj_project_grad_onto_normal(x: wp.vec3, n: wp.vec3, adj_ret: wp.vec3):
 
 
 @wp.func
-def apply_contact_force(
-    body_f: wp.array(dtype=wp.spatial_vector),
-    body_a: int,
-    body_b: int,
+def contact_wrenches(
     bx_a: wp.vec3,
     bx_b: wp.vec3,
     r_a: wp.vec3,
@@ -962,18 +959,15 @@ def apply_contact_force(
     f_total: wp.vec3,
     force_in_world_frame: bool,
 ):
-    """Add the contact force `f_total`, signed as in `eval_rigid_contacts`, to `body_f` of both bodies."""
-    if body_a >= 0:
-        if force_in_world_frame:
-            wp.atomic_add(body_f, body_a, wp.spatial_vector(wp.cross(bx_a, f_total), f_total))
-        else:
-            wp.atomic_sub(body_f, body_a, wp.spatial_vector(wp.cross(r_a, f_total), f_total))
+    """Return the wrenches that the contact force `f_total`, signed as in `eval_rigid_contacts`, adds to `body_f` of
+    body a and body b.
 
-    if body_b >= 0:
-        if force_in_world_frame:
-            wp.atomic_sub(body_f, body_b, wp.spatial_vector(wp.cross(bx_b, f_total), f_total))
-        else:
-            wp.atomic_add(body_f, body_b, wp.spatial_vector(wp.cross(r_b, f_total), f_total))
+    The kernel itself must add them with `wp.atomic_add`. The backward pass runs the forward code of a `wp.func` again,
+    so an atomic add in here would add the force a second time.
+    """
+    if force_in_world_frame:
+        return wp.spatial_vector(wp.cross(bx_a, f_total), f_total), -wp.spatial_vector(wp.cross(bx_b, f_total), f_total)
+    return -wp.spatial_vector(wp.cross(r_a, f_total), f_total), wp.spatial_vector(wp.cross(r_b, f_total), f_total)
 
 
 @wp.func
@@ -996,10 +990,9 @@ def eval_pressure_contact(
     eps: float,
     friction_smoothing: float,
     force_in_world_frame: bool,
-    # outputs
-    body_f: wp.array(dtype=wp.spatial_vector),
 ):
-    """Add the pressure-field contact force of one mesh vertex (see `pressure_contact_force`) to `body_f`.
+    """Return the wrenches of the pressure-field contact force of one mesh vertex (see `pressure_contact_force`) on
+    body a and body b, as `contact_wrenches` does.
 
     `point_a` (the mesh vertex) and `point_b` are the contact points in the frames of their bodies, or in world frame
     for a body index < 0. The slip velocity and the moment arm are taken at the vertex projected along `n` onto the
@@ -1037,7 +1030,7 @@ def eval_pressure_contact(
     v = bv_a - bv_b
     vn = wp.dot(n, v)
     f_total = pressure_contact_force(d, vn, v - n * vn, n, weight, ke, kd, kf, mu, eps, friction_smoothing)
-    apply_contact_force(body_f, body_a, body_b, bx_a, bx_b, r_a, r_b, f_total, force_in_world_frame)
+    return contact_wrenches(bx_a, bx_b, r_a, r_b, f_total, force_in_world_frame)
 
 
 @wp.kernel
@@ -1116,7 +1109,7 @@ def eval_rigid_contacts(
         mu /= float(mat_nonzero)
 
     if contact_smoothing > 0.0 and contact_weight[tid] >= 0.0:
-        eval_pressure_contact(
+        w_a, w_b = eval_pressure_contact(
             body_q,
             body_qd,
             body_com,
@@ -1135,8 +1128,11 @@ def eval_rigid_contacts(
             contact_smoothing,
             friction_smoothing,
             force_in_world_frame,
-            body_f,
         )
+        if body_a >= 0:
+            wp.atomic_add(body_f, body_a, w_a)
+        if body_b >= 0:
+            wp.atomic_add(body_f, body_b, w_b)
         return
 
     # contact normal in world space
@@ -1249,7 +1245,11 @@ def eval_rigid_contacts(
     # f_total = n * (fn + fd)
     # f_total = n * fn
 
-    apply_contact_force(body_f, body_a, body_b, lx_a, lx_b, r_a, r_b, f_total, force_in_world_frame)
+    w_a, w_b = contact_wrenches(lx_a, lx_b, r_a, r_b, f_total, force_in_world_frame)
+    if body_a >= 0:
+        wp.atomic_add(body_f, body_a, w_a)
+    if body_b >= 0:
+        wp.atomic_add(body_f, body_b, w_b)
 
 
 @wp.func
