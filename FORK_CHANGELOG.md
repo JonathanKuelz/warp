@@ -14,9 +14,10 @@
   fine a mesh is. Friction is evaluated on the contact surface, so a rolling body doesn't feel an artificial rolling
   resistance.
 - `SemiImplicitIntegrator(detach_contact_geometry=True)` changes the gradients of the default contact law, but not its
-  forces. The penetration depth and the contact normal get no gradient. A contact point only gets the gradient of where
-  the force acts, and only along the contact normal. This keeps an optimizer from pulling the contact vertices into
-  their mesh to reduce the penetration, which only lets the body sink deeper.
+  forces: If active, there are no gradients for the penetration depth and the contact normal. A contact point the only
+  gets the gradient of where the force acts, and only along the contact normal. The intuition behind: A gradient along
+  the penetration depth is an artifact from the penalty model used here. Gradients orthogonal to the normal only change
+  mesh parameterization, but not the shape itself.
 - `ModelBuilder` stores/keeps `shape_density` (one entry per shape) and `body_armature` (one entry per body), also
   when builders are combined with `add_builder`. Originally, they were used to compute mass and inertia and then thrown
   away.
